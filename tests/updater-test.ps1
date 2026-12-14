@@ -260,6 +260,73 @@ function Test-Launcher {
             $r2 = Run-Launcher $c $s.Api
             Check ((Has $r2 'wordt geladen uit .*mod-overlay') -and (Has $r2 'is actueel')) 'F2: laadt uit de cache en is actueel'
         } finally { Allow-Write $c.Root }
+
+        # G. verouderde bestanden opruimen (manifest mw2mod-files.txt)
+        $z1 = LauncherZip '0.2.0'; $z1['data/dropped.txt'] = (Utf8 'weg in v2'); $z1['data/sub/dropped2.txt'] = (Utf8 'weg in v2'); $z1['data/keep.txt'] = (Utf8 'blijft')
+        $z2 = LauncherZip '0.3.0'; $z2['data/keep.txt'] = (Utf8 'blijft v2')
+        $c = New-LauncherInst 'L-G'
+        New-Release $s '0.2.0' $z1
+        $r = Run-Launcher $c $s.Api
+        Check ($r.Exit -eq 0 -and (Has $r 'geen oud manifest') -and (Has $r 'mod 0\.2\.0 geinstalleerd')) 'G: eerste installatie: geen oud manifest, niets verwijderd'
+        $man = Join-Path $c.Root 'mw2mod-files.txt'
+        $mt = if (Test-Path $man) { Get-Content $man -Raw } else { '' }
+        $dh = (Get-FileHash -Algorithm SHA256 (Join-Path $c.Root 'data\keep.txt')).Hash.ToLower()
+        Check ($mt -match "(?m)^$dh  data\\keep\.txt\r?$" -and $mt -match 'data\\dropped\.txt' -and $mt -match 'launcher\\mw2mod\.dll') 'G: manifest met SHA-256 en relatieve paden geschreven'
+        $user = Join-Path $c.Root 'data\user-eigen.txt'; Set-Content $user 'van de gebruiker'
+        $outside = Join-Path $c.Base 'buiten.txt'; Set-Content $outside 'mag niet weg'
+        $evil = @("$('0'*64)  ..\..\buiten.txt", "$('0'*64)  ..\buiten.txt", "$('0'*64)  $outside", "$('0'*64)  data\..\..\buiten.txt", "$('0'*64)  data\user-eigen.txt".Replace('user-eigen', 'bestaat-niet'))
+        Add-Content $man $evil
+        New-Release $s '0.3.0' $z2
+        $r = Run-Launcher $c $s.Api
+        Check ($r.Exit -eq 0 -and (Has $r 'mod 0\.3\.0 geinstalleerd')) 'G: v2 geinstalleerd'
+        Check (-not (Test-Path (Join-Path $c.Root 'data\dropped.txt')) -and -not (Test-Path (Join-Path $c.Root 'data\sub\dropped2.txt'))) 'G: bestanden die v2 niet meer bevat zijn verwijderd'
+        Check (-not (Test-Path (Join-Path $c.Root 'data\sub'))) 'G: lege submap opgeruimd'
+        Check ((Has $r 'verouderd bestand verwijderd: data\\dropped\.txt') -and (Has $r 'verouderd bestand verwijderd: data\\sub\\dropped2\.txt')) 'G: elke verwijdering gelogd'
+        Check ((Get-Content (Join-Path $c.Root 'data\keep.txt') -Raw) -eq 'blijft v2' -and (Test-Path (Join-Path $c.Dir 'mw2mod.dll'))) 'G: bestand dat nog in v2 zit is bijgewerkt en blijft'
+        Check ((Test-Path $user) -and (Get-Content $user -Raw).Trim() -eq 'van de gebruiker') 'G: niet-vermeld gebruikersbestand blijft staan'
+        Check ((Test-Path $outside) -and (Get-Content $outside -Raw).Trim() -eq 'mag niet weg') 'G: pad-traversal in het oude manifest genegeerd, bestand buiten de mod-map intact'
+        Check (Has $r 'onveilig pad genegeerd') 'G: onveilige manifestregels gelogd'
+        $mt2 = Get-Content (Join-Path $c.Root 'mw2mod-files.txt') -Raw
+        Check ($mt2 -match 'data\\keep\.txt' -and $mt2 -notmatch 'dropped' -and $mt2 -notmatch 'buiten') 'G: nieuw manifest bevat alleen de nieuwe zip'
+
+        # G2. oud manifest ontbreekt (eerste installatie vanaf een oudere versie): niets verwijderen
+        $c = New-LauncherInst 'L-G2'
+        New-Release $s '0.2.0' $z1
+        $r = Run-Launcher $c $s.Api
+        Remove-Item (Join-Path $c.Root 'mw2mod-files.txt') -Force
+        New-Release $s '0.3.0' $z2
+        $r = Run-Launcher $c $s.Api
+        Check ($r.Exit -eq 0 -and (Has $r 'geen oud manifest') -and (Has $r 'mod 0\.3\.0 geinstalleerd')) 'G2: zonder oud manifest: geinstalleerd, melding gelogd'
+        Check ((Test-Path (Join-Path $c.Root 'data\dropped.txt')) -and (Test-Path (Join-Path $c.Root 'data\sub\dropped2.txt')) -and -not (Has $r 'verouderd bestand')) 'G2: zonder oud manifest wordt niets verwijderd'
+        Check (Test-Path (Join-Path $c.Root 'mw2mod-files.txt')) 'G2: nieuw manifest alsnog geschreven'
+
+        # G3. cache-overlay (alleen-lezen installatiemap): zelfde opruimen in cache\mod-overlay
+        $c = New-LauncherInst 'L-G3'
+        Deny-Write $c.Root
+        try {
+            New-Release $s '0.2.0' $z1
+            $r = Run-Launcher $c $s.Api
+            $ov = Join-Path $c.My 'cache\mod-overlay'
+            Check ((Test-Path (Join-Path $ov 'data\dropped.txt')) -and (Test-Path (Join-Path $ov 'mw2mod-files.txt'))) 'G3: v1 in de overlay met manifest'
+            Set-Content (Join-Path $ov 'data\user-eigen.txt') 'gebruiker'
+            New-Release $s '0.3.0' $z2
+            $r = Run-Launcher $c $s.Api
+            Check ($r.Exit -eq 0 -and (Has $r 'staat in de cache')) 'G3: v2 in de overlay'
+            Check (-not (Test-Path (Join-Path $ov 'data\dropped.txt')) -and (Has $r 'verouderd bestand verwijderd: data\\dropped\.txt')) 'G3: verouderd bestand uit de overlay verwijderd en gelogd'
+            Check (Test-Path (Join-Path $ov 'data\user-eigen.txt')) 'G3: niet-vermeld bestand in de overlay blijft'
+        } finally { Allow-Write $c.Root }
+
+        # G4. vergrendeld bestand (zonder delen): update slaagt, verwijderen mislukt netjes en wordt gelogd
+        $c = New-LauncherInst 'L-G4'
+        New-Release $s '0.2.0' $z1
+        $null = Run-Launcher $c $s.Api
+        $fh = [IO.File]::Open((Join-Path $c.Root 'data\dropped.txt'), 'Open', 'Read', 'None')
+        try {
+            New-Release $s '0.3.0' $z2
+            $r = Run-Launcher $c $s.Api
+            Check ($r.Exit -eq 0 -and (Has $r 'mod 0\.3\.0 geinstalleerd') -and (Has $r 'kan verouderd bestand niet verwijderen: data\\dropped\.txt')) 'G4: vergrendeld bestand: update slaagt, mislukte verwijdering gelogd'
+        } finally { $fh.Dispose() }
+
     } finally { Stop-Fake $s }
 }
 

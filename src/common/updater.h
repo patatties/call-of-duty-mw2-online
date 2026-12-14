@@ -27,6 +27,7 @@
 #include <mutex>
 #include <thread>
 #include <cctype>
+#include <set>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -751,9 +752,76 @@ inline void Rollback(std::vector<Replaced>& done) {
     done.clear();
 }
 
-struct InstallResult { bool ok = false; bool selfReplaced = false; std::string err; size_t files = 0; };
+struct InstallResult { bool ok = false; bool selfReplaced = false; std::string err; size_t files = 0; size_t removed = 0; };
+
+// Manifest van geinstalleerde bestanden, in de mod-root: per regel "<sha256>  <relatief pad>".
+// Bij de volgende update worden bestanden uit het oude manifest die niet meer in de nieuwe zip zitten verwijderd.
+inline const wchar_t* ManifestName() { return L"mw2mod-files.txt"; }
+
+struct ManifestEntry { std::string sha, rel; };
+
+// Leest het manifest; found=false als het ontbreekt. Onveilige of ongeldige regels worden overgeslagen en gelogd.
+inline std::vector<ManifestEntry> ReadManifest(const fs::path& root, bool& found, const LogFn& log) {
+    std::vector<ManifestEntry> v;
+    std::error_code ec;
+    fs::path mp = root / ManifestName();
+    found = fs::is_regular_file(mp, ec);
+    if (!found) return v;
+    std::string t = ReadFileAll(mp);
+    size_t pos = 0;
+    while (pos < t.size()) {
+        size_t e = t.find('\n', pos); if (e == std::string::npos) e = t.size();
+        std::string line = t.substr(pos, e - pos); pos = e + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (line.empty()) continue;
+        if (line.size() < 67 || line[64] != ' ' || line[65] != ' ') { if (log) log("update: manifest: regel overgeslagen (ongeldig formaat)"); continue; }
+        std::string rp = SafeRelPath(line.substr(66));
+        if (rp.empty()) { if (log) log("update: manifest: onveilig pad genegeerd: " + line.substr(66)); continue; }
+        v.push_back({ line.substr(0, 64), rp });
+    }
+    return v;
+}
+
+inline std::string LowerPath(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
+
+// Verwijdert bestanden die in het oude manifest staan maar niet meer in de nieuwe lijst (newRel). Alleen binnen root,
+// nooit iets dat niet in het oude manifest staat. Een bestand dat in gebruik is gaat via .old naar de opruimlijst.
+inline size_t RemoveStale(const fs::path& root, const std::vector<ManifestEntry>& oldM, const std::vector<std::string>& newRel,
+                          const fs::path& myGames, const LogFn& log) {
+    std::set<std::string> keep;
+    for (auto& r : newRel) keep.insert(LowerPath(r));
+    keep.insert(LowerPath(P8(ManifestName()))); keep.insert("mw2mod-installed.txt");
+    std::error_code ec;
+    fs::path rootC = fs::weakly_canonical(root, ec);
+    size_t removed = 0;
+    std::vector<fs::path> olds;
+    for (auto& m : oldM) {
+        if (keep.count(LowerPath(m.rel))) continue;
+        fs::path f = root / WidenU(m.rel);
+        fs::path fc = fs::weakly_canonical(f, ec);
+        auto rel = fc.lexically_relative(rootC);   // moet echt binnen de root liggen
+        if (rel.empty() || *rel.begin() == L"..") { if (log) log("update: niet verwijderd (buiten de mod-map): " + m.rel); continue; }
+        if (fs::is_symlink(f, ec) || !fs::is_regular_file(f, ec)) continue;   // al weg, een map of een link: niets doen
+        std::string why;
+        if (DeleteFileW(f.c_str())) why = "verwijderd";
+        else {
+            fs::path old = f; old += L".old";
+            DeleteFileW(old.c_str());
+            if (MoveFileExW(f.c_str(), old.c_str(), 0)) { olds.push_back(old); why = "in gebruik, hernoemd naar .old en opgeruimd bij de volgende start"; }
+            else { if (log) log("update: kan verouderd bestand niet verwijderen: " + m.rel + " (fout " + std::to_string(GetLastError()) + ")"); continue; }
+        }
+        ++removed;
+        if (log) log("update: verouderd bestand " + why + ": " + m.rel);
+        // lege mappen binnen de root opruimen (fs::remove faalt bij een niet-lege map)
+        for (fs::path d = f.parent_path(); !d.empty() && fs::weakly_canonical(d, ec) != rootC; d = d.parent_path()) { if (!fs::remove(d, ec)) break; }
+    }
+    AddCleanup(myGames, olds);
+    return removed;
+}
+
 
 // Pakt zipPath uit naar stageDir en zet alle bestanden in root (bestaande bestanden gaan naar .old).
+// Na succes: verouderde bestanden (oud manifest minus nieuwe zip) verwijderen en het nieuwe manifest schrijven.
 // Bij een fout wordt alles teruggezet. selfExe: pad van de draaiende exe (om te melden dat die vervangen is).
 inline InstallResult InstallZipInto(const fs::path& zipPath, const fs::path& stageDir, const fs::path& root, const fs::path& selfExe,
                                     const fs::path& myGames, const LogFn& log) {
@@ -761,6 +829,8 @@ inline InstallResult InstallZipInto(const fs::path& zipPath, const fs::path& sta
     std::vector<std::string> rel;
     if (!ExtractZip(zipPath, stageDir, &rel, r.err)) return r;
     if (rel.empty()) { r.err = "zip bevat geen bestanden"; return r; }
+    bool hadManifest = false;
+    std::vector<ManifestEntry> oldM = ReadManifest(root, hadManifest, log);
     std::vector<Replaced> done;
     std::error_code ec;
     for (auto& rp : rel) {
@@ -774,8 +844,13 @@ inline InstallResult InstallZipInto(const fs::path& zipPath, const fs::path& sta
     for (auto& d : done) if (d.hadOld) olds.push_back(d.old);
     AddCleanup(myGames, olds);
     r.files = done.size(); r.ok = true;
+    std::string man;
+    for (auto& rp : rel) man += Sha256File(stageDir / WidenU(rp)) + "  " + rp + "\n";
     fs::remove_all(stageDir, ec);
     if (log) log("update: " + std::to_string(r.files) + " bestanden geinstalleerd in " + P8(root));
+    if (hadManifest) r.removed = RemoveStale(root, oldM, rel, myGames, log);
+    else if (log) log("update: geen oud manifest (" + P8(ManifestName()) + "): niets verwijderd");
+    if (!WriteFileAtomic(root / ManifestName(), man) && log) log("update: manifest schrijven mislukt");
     return r;
 }
 
