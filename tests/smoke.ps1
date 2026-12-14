@@ -1,4 +1,4 @@
-<# Smoke-test zonder game: launcher in testmodus + DLL laden in een minimale testhost.
+﻿<# Smoke-test zonder game: launcher in testmodus + DLL laden in een minimale testhost.
    Schrijft in een tijdelijke My Games-map (MW2_MYGAMES_DIR), niet in je echte Documenten. #>
 $ErrorActionPreference = 'Stop'
 $Root     = Split-Path $PSScriptRoot -Parent
@@ -22,7 +22,7 @@ Check ($LASTEXITCODE -eq 0) 'launcher exitcode 0'
 foreach ($d in 'config', 'saves', 'logs', 'cache') { Check (Test-Path (Join-Path $My $d)) "map $d aangemaakt" }
 $llog = Join-Path $My 'logs\launcher.log'
 $ltxt = if (Test-Path $llog) { Get-Content $llog -Raw } else { '' }
-Check ($ltxt -match 'mw2-launcher v\d+\.\d+\.\d+-dev\+\S+ gestart') 'launcher.log: versieregel'
+Check ($ltxt -match 'mw2-launcher v\d+\.\d+\.\d+(-dev\+\S+)? gestart') 'launcher.log: versieregel'
 Check ($ltxt -match 'Opties: test;windowed;mute;no-input-capture;no-update') 'launcher.log: opties'
 Check ($ltxt -match '\[loader:placeholder\]') 'launcher.log: placeholder-loader'
 
@@ -43,7 +43,7 @@ Check ($ltxt -match '\[loader:iw4x-plain\] ontbreekt') 'launcher.log: iw4x-plain
 Check ($LASTEXITCODE -eq 0) 'testhost exitcode 0'
 $mlog = Join-Path $My 'logs\mw2mod.log'
 $mtxt = if (Test-Path $mlog) { Get-Content $mlog -Raw } else { '' }
-Check ($mtxt -match 'mw2mod \d+\.\d+\.\d+-dev\+\S+ geladen') 'mw2mod.log: "geladen"-regel'
+Check ($mtxt -match 'mw2mod \d+\.\d+\.\d+(-dev\+\S+)? geladen') 'mw2mod.log: "geladen"-regel'
 Check ($mtxt -match 'testflags \(config\): test;windowed;mute;no-input-capture;no-update') 'mw2mod.log: testflags uit config'
 $expHook = if ($env:MW2_EXPECT_HOOK) { $env:MW2_EXPECT_HOOK } else { 'stub|minhook' }
 Check ($mtxt -match "hooklaag: ($expHook)") "mw2mod.log: hooklaag ($expHook)"

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Tests voor de gedeelde updater (mod-launcher en repack-stub) tegen een nep-GitHub op 127.0.0.1.
 .DESCRIPTION
@@ -172,13 +172,13 @@ function Test-Launcher {
 
         # A. nieuwere release installeert, launcher herstart, .old wordt bij de volgende start opgeruimd
         $c = New-LauncherInst 'L-A'
-        New-Release $s '0.2.0' (LauncherZip '0.2.0')
+        New-Release $s '0.4.0' (LauncherZip '0.4.0')
         $oldHash = Hash $c.Exe
         $r = Run-Launcher $c $s.Api
         Check ($r.Exit -eq 0) "A: exit 0 (was $($r.Exit))"
         Check ((($r.FullLog -split "`n")[0]) -match 'mw2-launcher v\d+\.\d+\.\d+.* gestart') 'A: eerste logregel is de versieregel'
-        Check (Has $r 'release v0\.2\.0 gevonden') 'A: release gevonden'
-        Check (Has $r 'mw2mod-0\.2\.0\.zip gedownload, SHA-256 OK') 'A: zip gedownload en SHA-256 gecontroleerd'
+        Check (Has $r 'release v0\.4\.0 gevonden') 'A: release gevonden'
+        Check (Has $r 'mw2mod-0\.4\.0\.zip gedownload, SHA-256 OK') 'A: zip gedownload en SHA-256 gecontroleerd'
         Check (Has $r '3 bestanden geinstalleerd') 'A: 3 bestanden geinstalleerd'
         Check (Has $r 'opnieuw gestart als nieuwe launcher') 'A: launcher herstart'
         Check (Has $r 'herstart na een update, geen nieuwe controle') 'A: herstarte launcher doet geen nieuwe controle'
@@ -186,10 +186,10 @@ function Test-Launcher {
         Check ((Hash $c.Exe) -ne $oldHash) 'A: launcher-exe vervangen'
         Check (Test-Path "$($c.Exe).old") 'A: .old van de draaiende exe bestaat'
         Check ((Hash "$($c.Exe).old") -eq $oldHash) 'A: .old is de oude exe'
-        Check (([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($c.Exe))).EndsWith('NEWLAUNCHER-0.2.0')) 'A: nieuwe exe bevat de nieuwe inhoud'
-        Check ((Get-Content (Join-Path $c.Dir 'mw2mod.dll') -Raw) -eq 'NEWDLL-0.2.0') 'A: mw2mod.dll vervangen'
+        Check (([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($c.Exe))).EndsWith('NEWLAUNCHER-0.4.0')) 'A: nieuwe exe bevat de nieuwe inhoud'
+        Check ((Get-Content (Join-Path $c.Dir 'mw2mod.dll') -Raw) -eq 'NEWDLL-0.4.0') 'A: mw2mod.dll vervangen'
         Check (Test-Path (Join-Path $c.Root 'data\extra.txt')) 'A: nieuw bestand data\extra.txt aangemaakt'
-        Check ((Get-Content (Join-Path $c.Root 'mw2mod-installed.txt') -Raw).Trim() -eq '0.2.0') 'A: geinstalleerde versie vastgelegd'
+        Check ((Get-Content (Join-Path $c.Root 'mw2mod-installed.txt') -Raw).Trim() -eq '0.4.0') 'A: geinstalleerde versie vastgelegd'
         $r2 = Run-Launcher $c $s.Api
         Check ($r2.Exit -eq 0) 'A2: tweede start exit 0'
         Check (Has $r2 '\.old-bestanden opgeruimd: 1') 'A2: resterende .old opgeruimd'
@@ -199,17 +199,17 @@ function Test-Launcher {
 
         # B. foute checksum: niets installeren
         $c = New-LauncherInst 'L-B'
-        New-Release $s '0.2.0' (LauncherZip '0.2.0') -BadSum
+        New-Release $s '0.4.0' (LauncherZip '0.4.0') -BadSum
         $h = Hash $c.Exe; $dh = Hash (Join-Path $c.Dir 'mw2mod.dll')
         $r = Run-Launcher $c $s.Api
         Check ($r.Exit -eq 0) 'B: start gewoon (exit 0)'
-        Check (Has $r 'SHA-256 van mw2mod-0\.2\.0\.zip klopt niet') 'B: checksum-fout gelogd'
+        Check (Has $r 'SHA-256 van mw2mod-0\.4\.0\.zip klopt niet') 'B: checksum-fout gelogd'
         Check ((Hash $c.Exe) -eq $h -and (Hash (Join-Path $c.Dir 'mw2mod.dll')) -eq $dh) 'B: bestanden onveranderd'
         Check (-not (Test-Path "$($c.Exe).old") -and -not (Test-Path (Join-Path $c.Root 'mw2mod-installed.txt'))) 'B: geen .old, geen versiebestand'
         Check (Has $r 'dry-run: stop voor het starten') 'B: toch doorgestart'
         # B2. checksums.txt ontbreekt
         $c = New-LauncherInst 'L-B2'
-        New-Release $s '0.2.0' (LauncherZip '0.2.0') -NoChecksums
+        New-Release $s '0.4.0' (LauncherZip '0.4.0') -NoChecksums
         $r = Run-Launcher $c $s.Api
         Check ($r.Exit -eq 0 -and (Has $r 'geen checksums\.txt') -and (Hash $c.Exe) -eq $h) 'B2: zonder checksums.txt niet installeren'
 
@@ -233,7 +233,7 @@ function Test-Launcher {
 
         # E. --no-update en "updates uitstellen"
         $c = New-LauncherInst 'L-E'
-        New-Release $s '0.2.0' (LauncherZip '0.2.0'); $h = Hash $c.Exe
+        New-Release $s '0.4.0' (LauncherZip '0.4.0'); $h = Hash $c.Exe
         $n0 = (Reqs $s).Count
         $r = Run-Launcher $c $s.Api @('--no-update')
         Check ((Has $r 'uitgesteld \(--no-update\)') -and (Hash $c.Exe) -eq $h -and (Reqs $s).Count -eq $n0) 'E: --no-update: geen verzoek, niets gewijzigd'
@@ -247,14 +247,14 @@ function Test-Launcher {
 
         # F. alleen-lezen installatiemap: mod komt in de cache en wordt daar geladen
         $c = New-LauncherInst 'L-F'
-        New-Release $s '0.2.0' (LauncherZip '0.2.0'); $h = Hash $c.Exe
+        New-Release $s '0.4.0' (LauncherZip '0.4.0'); $h = Hash $c.Exe
         Deny-Write $c.Root
         try {
             $r = Run-Launcher $c $s.Api
             Check ($r.Exit -eq 0 -and (Has $r 'alleen-lezen')) 'F: alleen-lezen map herkend'
             Check ((Hash $c.Exe) -eq $h) 'F: exe in de alleen-lezen map onveranderd'
             $ov = Join-Path $c.My 'cache\mod-overlay'
-            Check ((Get-Content (Join-Path $ov 'launcher\mw2mod.dll') -Raw) -eq 'NEWDLL-0.2.0') 'F: nieuwe mod staat in My Games\...\cache\mod-overlay'
+            Check ((Get-Content (Join-Path $ov 'launcher\mw2mod.dll') -Raw) -eq 'NEWDLL-0.4.0') 'F: nieuwe mod staat in My Games\...\cache\mod-overlay'
             Check (Has $r 'staat in de cache en wordt van daar geladen') 'F: gelogd dat de cache gebruikt wordt'
             Check (Has $r 'dry-run: stop voor het starten van het spel \(mod-map: .*mod-overlay\\launcher\)') 'F: modDir wijst naar de overlay'
             $r2 = Run-Launcher $c $s.Api
@@ -262,12 +262,12 @@ function Test-Launcher {
         } finally { Allow-Write $c.Root }
 
         # G. verouderde bestanden opruimen (manifest mw2mod-files.txt)
-        $z1 = LauncherZip '0.2.0'; $z1['data/dropped.txt'] = (Utf8 'weg in v2'); $z1['data/sub/dropped2.txt'] = (Utf8 'weg in v2'); $z1['data/keep.txt'] = (Utf8 'blijft')
-        $z2 = LauncherZip '0.3.0'; $z2['data/keep.txt'] = (Utf8 'blijft v2')
+        $z1 = LauncherZip '0.4.0'; $z1['data/dropped.txt'] = (Utf8 'weg in v2'); $z1['data/sub/dropped2.txt'] = (Utf8 'weg in v2'); $z1['data/keep.txt'] = (Utf8 'blijft')
+        $z2 = LauncherZip '0.5.0'; $z2['data/keep.txt'] = (Utf8 'blijft v2')
         $c = New-LauncherInst 'L-G'
-        New-Release $s '0.2.0' $z1
+        New-Release $s '0.4.0' $z1
         $r = Run-Launcher $c $s.Api
-        Check ($r.Exit -eq 0 -and (Has $r 'geen oud manifest') -and (Has $r 'mod 0\.2\.0 geinstalleerd')) 'G: eerste installatie: geen oud manifest, niets verwijderd'
+        Check ($r.Exit -eq 0 -and (Has $r 'geen oud manifest') -and (Has $r 'mod 0\.4\.0 geinstalleerd')) 'G: eerste installatie: geen oud manifest, niets verwijderd'
         $man = Join-Path $c.Root 'mw2mod-files.txt'
         $mt = if (Test-Path $man) { Get-Content $man -Raw } else { '' }
         $dh = (Get-FileHash -Algorithm SHA256 (Join-Path $c.Root 'data\keep.txt')).Hash.ToLower()
@@ -276,9 +276,9 @@ function Test-Launcher {
         $outside = Join-Path $c.Base 'buiten.txt'; Set-Content $outside 'mag niet weg'
         $evil = @("$('0'*64)  ..\..\buiten.txt", "$('0'*64)  ..\buiten.txt", "$('0'*64)  $outside", "$('0'*64)  data\..\..\buiten.txt", "$('0'*64)  data\user-eigen.txt".Replace('user-eigen', 'bestaat-niet'))
         Add-Content $man $evil
-        New-Release $s '0.3.0' $z2
+        New-Release $s '0.5.0' $z2
         $r = Run-Launcher $c $s.Api
-        Check ($r.Exit -eq 0 -and (Has $r 'mod 0\.3\.0 geinstalleerd')) 'G: v2 geinstalleerd'
+        Check ($r.Exit -eq 0 -and (Has $r 'mod 0\.5\.0 geinstalleerd')) 'G: v2 geinstalleerd'
         Check (-not (Test-Path (Join-Path $c.Root 'data\dropped.txt')) -and -not (Test-Path (Join-Path $c.Root 'data\sub\dropped2.txt'))) 'G: bestanden die v2 niet meer bevat zijn verwijderd'
         Check (-not (Test-Path (Join-Path $c.Root 'data\sub'))) 'G: lege submap opgeruimd'
         Check ((Has $r 'verouderd bestand verwijderd: data\\dropped\.txt') -and (Has $r 'verouderd bestand verwijderd: data\\sub\\dropped2\.txt')) 'G: elke verwijdering gelogd'
@@ -291,12 +291,12 @@ function Test-Launcher {
 
         # G2. oud manifest ontbreekt (eerste installatie vanaf een oudere versie): niets verwijderen
         $c = New-LauncherInst 'L-G2'
-        New-Release $s '0.2.0' $z1
+        New-Release $s '0.4.0' $z1
         $r = Run-Launcher $c $s.Api
         Remove-Item (Join-Path $c.Root 'mw2mod-files.txt') -Force
-        New-Release $s '0.3.0' $z2
+        New-Release $s '0.5.0' $z2
         $r = Run-Launcher $c $s.Api
-        Check ($r.Exit -eq 0 -and (Has $r 'geen oud manifest') -and (Has $r 'mod 0\.3\.0 geinstalleerd')) 'G2: zonder oud manifest: geinstalleerd, melding gelogd'
+        Check ($r.Exit -eq 0 -and (Has $r 'geen oud manifest') -and (Has $r 'mod 0\.5\.0 geinstalleerd')) 'G2: zonder oud manifest: geinstalleerd, melding gelogd'
         Check ((Test-Path (Join-Path $c.Root 'data\dropped.txt')) -and (Test-Path (Join-Path $c.Root 'data\sub\dropped2.txt')) -and -not (Has $r 'verouderd bestand')) 'G2: zonder oud manifest wordt niets verwijderd'
         Check (Test-Path (Join-Path $c.Root 'mw2mod-files.txt')) 'G2: nieuw manifest alsnog geschreven'
 
@@ -304,12 +304,12 @@ function Test-Launcher {
         $c = New-LauncherInst 'L-G3'
         Deny-Write $c.Root
         try {
-            New-Release $s '0.2.0' $z1
+            New-Release $s '0.4.0' $z1
             $r = Run-Launcher $c $s.Api
             $ov = Join-Path $c.My 'cache\mod-overlay'
             Check ((Test-Path (Join-Path $ov 'data\dropped.txt')) -and (Test-Path (Join-Path $ov 'mw2mod-files.txt'))) 'G3: v1 in de overlay met manifest'
             Set-Content (Join-Path $ov 'data\user-eigen.txt') 'gebruiker'
-            New-Release $s '0.3.0' $z2
+            New-Release $s '0.5.0' $z2
             $r = Run-Launcher $c $s.Api
             Check ($r.Exit -eq 0 -and (Has $r 'staat in de cache')) 'G3: v2 in de overlay'
             Check (-not (Test-Path (Join-Path $ov 'data\dropped.txt')) -and (Has $r 'verouderd bestand verwijderd: data\\dropped\.txt')) 'G3: verouderd bestand uit de overlay verwijderd en gelogd'
@@ -318,13 +318,13 @@ function Test-Launcher {
 
         # G4. vergrendeld bestand (zonder delen): update slaagt, verwijderen mislukt netjes en wordt gelogd
         $c = New-LauncherInst 'L-G4'
-        New-Release $s '0.2.0' $z1
+        New-Release $s '0.4.0' $z1
         $null = Run-Launcher $c $s.Api
         $fh = [IO.File]::Open((Join-Path $c.Root 'data\dropped.txt'), 'Open', 'Read', 'None')
         try {
-            New-Release $s '0.3.0' $z2
+            New-Release $s '0.5.0' $z2
             $r = Run-Launcher $c $s.Api
-            Check ($r.Exit -eq 0 -and (Has $r 'mod 0\.3\.0 geinstalleerd') -and (Has $r 'kan verouderd bestand niet verwijderen: data\\dropped\.txt')) 'G4: vergrendeld bestand: update slaagt, mislukte verwijdering gelogd'
+            Check ($r.Exit -eq 0 -and (Has $r 'mod 0\.5\.0 geinstalleerd') -and (Has $r 'kan verouderd bestand niet verwijderen: data\\dropped\.txt')) 'G4: vergrendeld bestand: update slaagt, mislukte verwijdering gelogd'
         } finally { $fh.Dispose() }
 
     } finally { Stop-Fake $s }
@@ -351,7 +351,7 @@ function Test-Repack {
     $binBefore = Get-ChildItem (Join-Path $Repack 'dist') -File | Where-Object { $_.Name -ne "$Name.exe" } | ForEach-Object { "$($_.Name)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }
     $rel = Join-Path $Work 'repack-release'; Fresh $rel
     $s = Start-Fake $rel
-    $newStub = [IO.File]::ReadAllBytes((Join-Path $RBuild 'bin\stub.exe')) + [Text.Encoding]::ASCII.GetBytes('NEWSTUBMARK-0.1.1')
+    $newStub = [IO.File]::ReadAllBytes((Join-Path $RBuild 'bin\stub.exe')) + [Text.Encoding]::ASCII.GetBytes('NEWSTUBMARK-0.4.1')
     try {
         # versie
         $c = New-RepackCopy 'R-version'
@@ -369,17 +369,17 @@ function Test-Repack {
 
         # A. nieuwere mod
         $c = New-RepackCopy 'R-A'
-        New-Release $s '0.2.0' (RepackZip '0.2.0')
+        New-Release $s '0.4.0' (RepackZip '0.4.0')
         $h = Hash $c.Exe; $sz = (Get-Item $c.Exe).Length
         $r = Run-Stub $c $s.Api
         Check ($r.Exit -eq 0) "A: exit 0 (was $($r.Exit))"
-        Check (Has $r 'release v0\.2\.0 gevonden') 'A: release gevonden'
-        Check (Has $r 'mw2mod-0\.2\.0\.zip gedownload, SHA-256 OK') 'A: zip gedownload, SHA-256 OK'
-        Check (Has $r 'nieuw mod-deel 0\.2\.0 gebouwd \(4 bestanden') 'A: mod-deel uit zip gebouwd (4 bestanden)'
-        Check (Has $r 'exe bijgewerkt \(mod 0\.1\.0 -> 0\.2\.0\)') 'A: exe in-place bijgewerkt'
+        Check (Has $r 'release v0\.4\.0 gevonden') 'A: release gevonden'
+        Check (Has $r 'mw2mod-0\.4\.0\.zip gedownload, SHA-256 OK') 'A: zip gedownload, SHA-256 OK'
+        Check (Has $r 'nieuw mod-deel 0\.4\.0 gebouwd \(4 bestanden') 'A: mod-deel uit zip gebouwd (4 bestanden)'
+        Check (Has $r 'exe bijgewerkt \(mod 0\.2\.0 -> 0\.4\.0\)') 'A: exe in-place bijgewerkt'
         Check (Has $r 'opnieuw gestart als bijgewerkte exe') 'A: herstart'
         Check (Has $r 'herstart na een update, geen nieuwe controle') 'A: herstarte exe controleert niet opnieuw'
-        Check (Has $r 'dry-run: mod 0\.2\.0, stub 0\.1\.0, mod-deel met 4 bestand') 'A: dry-run toont mod 0.2.0 met 4 bestanden'
+        Check (Has $r 'dry-run: mod 0\.4\.0, stub 0\.2\.0, mod-deel met 4 bestand') 'A: dry-run toont mod 0.4.0 met 4 bestanden'
         Check ((Hash $c.Exe) -ne $h) 'A: exe is veranderd'
         Check ((Hash "$($c.Exe).old") -eq $h) 'A: .old is de oude exe'
         Check (-not (Test-Path "$($c.Exe).new")) 'A: geen .new achtergebleven'
@@ -387,25 +387,27 @@ function Test-Repack {
         $r2 = Run-Stub $c $s.Api
         Check ($r2.Exit -eq 0 -and (Has $r2 '\.old-bestanden opgeruimd: 1') -and -not (Test-Path "$($c.Exe).old")) 'A2: .old opgeruimd bij de volgende start'
         Check ((Has $r2 'is actueel') -and (ReqCount $s '/dl/mw2mod') -eq 1) 'A2: actueel, zip niet opnieuw gedownload'
-        Check (Has $r2 'versie: repack v\S+ \| mod-deel v0\.2\.0') 'A2: versieregel toont mod-deel v0.2.0'
+        Check (Has $r2 'versie: repack v\S+ \| mod-deel v0\.4\.0') 'A2: versieregel toont mod-deel v0.4.0'
         if (-not $SkipPackerVerify) {
             $pk = Join-Path $RBuild 'bin\packer.exe'
+            # iw4x-deel wordt door packer verify in --dir gezocht: kopie (dist blijft ongewijzigd, wordt na afloop verwijderd)
+            $iw = Join-Path $c.Dir "$Name.iw4x.bin"; if (-not (Test-Path $iw)) { Copy-Item (Join-Path $Repack "dist\$Name.iw4x.bin") $iw }
             $out = & $pk verify --dir $c.Dir --bin-dir (Join-Path $Repack "dist") --name $Name 2>&1
             Check ($LASTEXITCODE -eq 0 -and ($out -join ' ') -match 'mod: 4 bestanden gecontroleerd') 'A: packer verify: vanilla (.bin) en nieuw mod-deel kloppen (4 mod-bestanden)'
         }
 
         # B. foute checksum
         $c = New-RepackCopy 'R-B'
-        New-Release $s '0.2.0' (RepackZip '0.2.0') -BadSum
+        New-Release $s '0.4.0' (RepackZip '0.4.0') -BadSum
         $h = Hash $c.Exe
         $r = Run-Stub $c $s.Api
         Check ($r.Exit -eq 0 -and (Has $r 'klopt niet') -and (Hash $c.Exe) -eq $h) 'B: foute checksum: exe onveranderd, start gewoon'
-        Check (-not (Test-Path "$($c.Exe).old") -and -not (Test-Path "$($c.Exe).new") -and (Has $r 'dry-run: mod 0\.1\.0')) 'B: geen .old/.new, mod blijft 0.1.0'
+        Check (-not (Test-Path "$($c.Exe).old") -and -not (Test-Path "$($c.Exe).new") -and (Has $r 'dry-run: mod 0\.2\.0')) 'B: geen .old/.new, mod blijft 0.2.0'
 
         # C. offline / hang
         $c = New-RepackCopy 'R-C'
         $r = Run-Stub $c 'http://127.0.0.1:1'
-        Check ($r.Exit -eq 0 -and (Has $r 'niet bereikbaar') -and (Has $r 'dry-run: mod 0\.1\.0') -and $r.Ms -lt 6000) "C: offline start normaal ($($r.Ms) ms)"
+        Check ($r.Exit -eq 0 -and (Has $r 'niet bereikbaar') -and (Has $r 'dry-run: mod 0\.2\.0') -and $r.Ms -lt 6000) "C: offline start normaal ($($r.Ms) ms)"
         Set-ApiStatus $s 'hang'
         $r = Run-Stub $c $s.Api
         Check ($r.Exit -eq 0 -and (Has $r 'niet bereikbaar') -and $r.Ms -lt 7000) "C2: hangende server: timeout 3 s ($($r.Ms) ms)"
@@ -416,12 +418,12 @@ function Test-Repack {
             $c = New-RepackCopy "R-D$($t[0])"
             Set-ApiStatus $s $t[0]
             $r = Run-Stub $c $s.Api
-            Check ($r.Exit -eq 0 -and (Has $r $t[1]) -and (Has $r 'dry-run: mod 0\.1\.0')) "D: HTTP $($t[0]) afgehandeld"
+            Check ($r.Exit -eq 0 -and (Has $r $t[1]) -and (Has $r 'dry-run: mod 0\.2\.0')) "D: HTTP $($t[0]) afgehandeld"
         }
 
         # E. --no-update en uitstellen
         $c = New-RepackCopy 'R-E'
-        New-Release $s '0.2.0' (RepackZip '0.2.0'); $h = Hash $c.Exe; $n0 = (Reqs $s).Count
+        New-Release $s '0.4.0' (RepackZip '0.4.0'); $h = Hash $c.Exe; $n0 = (Reqs $s).Count
         $r = Run-Stub $c $s.Api @('--no-update')
         Check ((Has $r 'uitgesteld \(--no-update\)') -and (Reqs $s).Count -eq $n0 -and (Hash $c.Exe) -eq $h) 'E: --no-update werkt'
         $r = Run-Stub $c $s.Api @('--postpone-updates')
@@ -433,18 +435,18 @@ function Test-Repack {
 
         # F. mod + nieuwe stub samen
         $c = New-RepackCopy 'R-F'
-        New-Release $s '0.2.0' (RepackZip '0.2.0') $newStub '0.1.1'
+        New-Release $s '0.4.0' (RepackZip '0.4.0') $newStub '0.4.1'
         $r = Run-Stub $c $s.Api
-        Check ($r.Exit -eq 0 -and (Has $r 'exe bijgewerkt \(mod 0\.1\.0 -> 0\.2\.0, stub 0\.1\.0 -> 0\.1\.1\)')) 'F: mod en stub in een keer bijgewerkt'
-        Check ((ExeText $c.Exe).Contains('NEWSTUBMARK-0.1.1')) 'F: nieuwe stub zit in de exe'
-        Check (Has $r 'dry-run: mod 0\.2\.0, stub 0\.1\.1, mod-deel met 4') 'F: bijgewerkte exe draait (mod 0.2.0, stub 0.1.1)'
+        Check ($r.Exit -eq 0 -and (Has $r 'exe bijgewerkt \(mod 0\.2\.0 -> 0\.4\.0, stub 0\.2\.0 -> 0\.4\.1\)')) 'F: mod en stub in een keer bijgewerkt'
+        Check ((ExeText $c.Exe).Contains('NEWSTUBMARK-0.4.1')) 'F: nieuwe stub zit in de exe'
+        Check (Has $r 'dry-run: mod 0\.4\.0, stub 0\.4\.1, mod-deel met 4') 'F: bijgewerkte exe draait (mod 0.4.0, stub 0.4.1)'
         $r2 = Run-Stub $c $s.Api
-        Check ((Has $r2 'is actueel') -and (ReqCount $s '/dl/mw2-repack-stub') -eq 1 -and (Has $r2 'dry-run: mod 0\.2\.0, stub 0\.1\.1')) 'F2: stub-versie bewaard, niet opnieuw gedownload'
+        Check ((Has $r2 'is actueel') -and (ReqCount $s '/dl/mw2-repack-stub') -eq 1 -and (Has $r2 'dry-run: mod 0\.4\.0, stub 0\.4\.1')) 'F2: stub-versie bewaard, niet opnieuw gedownload'
         # G. alleen een nieuwere stub (zelfde mod-versie)
-        New-Release $s '0.2.0' (RepackZip '0.2.0') ($newStub + [Text.Encoding]::ASCII.GetBytes('2')) '0.1.2'
+        New-Release $s '0.4.0' (RepackZip '0.4.0') ($newStub + [Text.Encoding]::ASCII.GetBytes('2')) '0.4.2'
         $mc = ReqCount $s '/dl/mw2mod'
         $r3 = Run-Stub $c $s.Api
-        Check ((Has $r3 'exe bijgewerkt \(stub 0\.1\.1 -> 0\.1\.2\)') -and (ReqCount $s '/dl/mw2mod') -eq $mc -and (Has $r3 'dry-run: mod 0\.2\.0, stub 0\.1\.2')) 'G: alleen stub vervangen, mod-deel niet opnieuw gedownload'
+        Check ((Has $r3 'exe bijgewerkt \(stub 0\.4\.1 -> 0\.4\.2\)') -and (ReqCount $s '/dl/mw2mod') -eq $mc -and (Has $r3 'dry-run: mod 0\.4\.0, stub 0\.4\.2')) 'G: alleen stub vervangen, mod-deel niet opnieuw gedownload'
         # H. ongeldige stub-asset
         $c = New-RepackCopy 'R-H'
         New-Release $s '0.1.0' $null (Utf8 ('garbage' * 1000)) '0.9.0'
@@ -459,7 +461,7 @@ function Test-Repack {
 
         # J. alleen-lezen exe-map: nieuw mod-deel naar de cache, daar geladen; later weer in de exe
         $c = New-RepackCopy 'R-J'
-        New-Release $s '0.2.0' (RepackZip '0.2.0'); $h = Hash $c.Exe
+        New-Release $s '0.4.0' (RepackZip '0.4.0'); $h = Hash $c.Exe
         Deny-Write $c.Dir
         try {
             $r = Run-Stub $c $s.Api
@@ -467,13 +469,13 @@ function Test-Repack {
             Check ((Hash $c.Exe) -eq $h -and -not (Test-Path "$($c.Exe).old")) 'J: exe onveranderd'
             Check (Has $r 'opgeslagen in de cache') 'J: mod-deel naar de cache geschreven'
             Check ((Test-Path (Join-Path $c.My 'cache\modpart\mod.pak')) -and (Test-Path (Join-Path $c.My 'cache\modpart\modpart.meta'))) 'J: cache\modpart\mod.pak + meta bestaan'
-            Check (Has $r 'dry-run: mod 0\.2\.0, stub 0\.1\.0, mod-deel met 4') 'J: meteen met het nieuwe mod-deel gestart'
+            Check (Has $r 'dry-run: mod 0\.4\.0, stub 0\.2\.0, mod-deel met 4') 'J: meteen met het nieuwe mod-deel gestart'
             $r2 = Run-Stub $c $s.Api
             Check ((Has $r2 'geladen uit de cache') -and (Has $r2 'is actueel')) 'J2: geladen uit de cache en actueel'
         } finally { Allow-Write $c.Dir }
-        New-Release $s '0.3.0' (RepackZip '0.3.0')
+        New-Release $s '0.5.0' (RepackZip '0.5.0')
         $r3 = Run-Stub $c $s.Api
-        Check ((Has $r3 'exe bijgewerkt \(mod 0\.2\.0 -> 0\.3\.0\)') -and (Has $r3 'dry-run: mod 0\.3\.0') -and -not (Test-Path (Join-Path $c.My 'cache\modpart'))) 'J3: map weer schrijfbaar: exe bijgewerkt, cache opgeruimd'
+        Check ((Has $r3 'exe bijgewerkt \(mod 0\.4\.0 -> 0\.5\.0\)') -and (Has $r3 'dry-run: mod 0\.5\.0') -and -not (Test-Path (Join-Path $c.My 'cache\modpart'))) 'J3: map weer schrijfbaar: exe bijgewerkt, cache opgeruimd'
 
         # .bin-delen van dist ongewijzigd
         $binAfter = Get-ChildItem (Join-Path $Repack 'dist') -File | Where-Object { $_.Name -ne "$Name.exe" } | ForEach-Object { "$($_.Name)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }
