@@ -22,7 +22,7 @@ Check ($LASTEXITCODE -eq 0) 'launcher exitcode 0'
 foreach ($d in 'config', 'saves', 'logs', 'cache') { Check (Test-Path (Join-Path $My $d)) "map $d aangemaakt" }
 $llog = Join-Path $My 'logs\launcher.log'
 $ltxt = if (Test-Path $llog) { Get-Content $llog -Raw } else { '' }
-Check ($ltxt -match 'mw2-launcher \d+\.\d+\.\d+-dev\+\S+ gestart') 'launcher.log: versieregel'
+Check ($ltxt -match 'mw2-launcher v\d+\.\d+\.\d+-dev\+\S+ gestart') 'launcher.log: versieregel'
 Check ($ltxt -match 'Opties: test;windowed;mute;no-input-capture;no-update') 'launcher.log: opties'
 Check ($ltxt -match '\[loader:placeholder\]') 'launcher.log: placeholder-loader'
 

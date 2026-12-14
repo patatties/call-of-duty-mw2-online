@@ -12,7 +12,7 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "patatties"
       VALUE "FileDescription", "Call of Duty: Modern Warfare 2 mod-launcher"
-      VALUE "FileVersion", "@MW2_VERSION_FULL@"
+      VALUE "FileVersion", "@PROJECT_VERSION@.0"
       VALUE "InternalName", "mw2-launcher"
       VALUE "OriginalFilename", "mw2-launcher.exe"
       VALUE "ProductName", "Call of Duty: Modern Warfare 2 mod"

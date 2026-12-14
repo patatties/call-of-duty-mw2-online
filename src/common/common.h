@@ -89,10 +89,24 @@ inline std::string Timestamp() {
 
 // Voegt een regel (UTF-8) toe aan een logbestand. Geeft false terug bij een fout.
 inline bool AppendLog(const fs::path& file, const std::string& line) {
-    std::ofstream f(file, std::ios::app | std::ios::binary);
-    if (!f) return false;
-    f << Timestamp() << ' ' << line << "\r\n";
-    return static_cast<bool>(f);
+    // Het logbestand blijft voor de levensduur van het proces open (FILE_APPEND_DATA = atomische appends, ruime deelmodus):
+    // dat voorkomt dat een virusscanner bij elk open/sluit-paar tussenin schrijft of regels laat verdwijnen.
+    static fs::path cachedPath; static HANDLE cachedH = INVALID_HANDLE_VALUE;
+    std::string text = Timestamp() + ' ' + line + "\r\n";
+    for (int i = 0; i < 100; ++i) {
+        if (cachedH == INVALID_HANDLE_VALUE || cachedPath != file) {
+            if (cachedH != INVALID_HANDLE_VALUE) CloseHandle(cachedH);
+            cachedH = CreateFileW(file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            cachedPath = file;
+        }
+        if (cachedH != INVALID_HANDLE_VALUE) {
+            DWORD w = 0;
+            if (WriteFile(cachedH, text.data(), (DWORD)text.size(), &w, nullptr) && w == text.size()) return true;
+            CloseHandle(cachedH); cachedH = INVALID_HANDLE_VALUE;
+        }
+        Sleep(20);
+    }
+    return false;
 }
 
 inline std::string ToUtf8(const std::wstring& w) {

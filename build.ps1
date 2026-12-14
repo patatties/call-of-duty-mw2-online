@@ -28,3 +28,12 @@ New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item (Join-Path $BuildDir 'src\launcher\mw2-launcher.exe') $out -Force
 Copy-Item (Join-Path $BuildDir 'src\moddll\mw2mod.dll') $out -Force
 Write-Host "Klaar: $out"
+
+# twofly.json: "version" volgt het projectversienummer uit CMakeLists.txt (semver zonder -dev+hash).
+$m = Select-String -Path (Join-Path $Root 'CMakeLists.txt') -Pattern 'project\(call-of-duty-mw2 VERSION (\d+\.\d+\.\d+)' | Select-Object -First 1
+if (-not $m) { throw 'Projectversie niet gevonden in CMakeLists.txt' }
+$ver = $m.Matches[0].Groups[1].Value
+$tf = Join-Path $Root 'twofly.json'
+$old = [IO.File]::ReadAllText($tf)
+$new = [regex]::Replace($old, '("version"\s*:\s*")[^"]*(")', ('${1}' + $ver + '${2}'), 1)
+if ($new -ne $old) { [IO.File]::WriteAllText($tf, $new, (New-Object Text.UTF8Encoding($false))); Write-Host "twofly.json: version -> $ver" }

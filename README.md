@@ -45,3 +45,38 @@ Voor geautomatiseerde tests overschrijft `MW2_MYGAMES_DIR` de My Games-map, zoda
 
 GPL-3.0-or-later (zie `LICENSE`).
 De mod draait naast IW4x (GPL-3.0, https://github.com/iw4x): getest met iw4x-client r5550 + iw4x-rawfiles v0.3.8. Deze repo bevat geen IW4x-bestanden; IW4x wordt apart van de officiële GitHub-releases gehaald.
+
+## Updates en release-assets
+
+De launcher en de repack-stub gebruiken dezelfde updater (`src/common/updater.h`, eigen code):
+
+1. Bij het starten: `GET https://api.github.com/repos/patatties/call-of-duty-mw2-online/releases/latest` (3 s timeout, User-Agent `mw2-updater`, geen persoonsgegevens).
+2. Is de semver-tag nieuwer dan de huidige versie, dan gaan het mod-pakket en `checksums.txt` naar `Documenten\My Games\Call of Duty Modern Warfare 2\cache\update\<versie>\`. De SHA-256 wordt tegen `checksums.txt` gecontroleerd; klopt iets niet (of ontbreekt het), dan wordt er niets geinstalleerd.
+3. Geen internet, GitHub onbereikbaar, 404 (nog geen release), rate limit of een andere fout: gewoon starten met de huidige versie.
+4. `--no-update` slaat de controle eenmalig over. `--postpone-updates` zet "updates uitstellen" blijvend aan (`config\update.cfg`, regel `postpone=1`), `--resume-updates` zet het weer uit. Het resultaat staat in `logs\launcher.log` (regels die met `update:` beginnen).
+5. Alleen voor tests: de omgevingsvariabele `MW2_UPDATE_API` (bv. `http://127.0.0.1:8123`) vervangt `https://api.github.com`. Asset-URL's moeten dan met die basis beginnen; zonder de variabele moeten ze met `https://github.com/patatties/call-of-duty-mw2-online/releases/download/` beginnen.
+
+### Asset-contract van een release (`vX.Y.Z`)
+
+| Asset | Verplicht | Inhoud |
+|---|---|---|
+| `mw2mod-<versie>.zip` | ja | Het mod-deel, `<versie>` = tag zonder `v`. Zip (stored of deflate, geen zip64/versleuteling); paden met `/`, relatief aan de mod-root, bv. `launcher/mw2-launcher.exe`, `launcher/mw2mod.dll`. Dezelfde indeling als `dist\` van deze repo. **Nooit gamebestanden.** |
+| `checksums.txt` | ja | `<sha256>  <bestandsnaam>` per regel, voor elk asset hierboven en hieronder. |
+| `mw2-repack-stub-<versie>.exe` | nee | Een nieuwe repack-stub (alleen eigen code, geen repack: de stub bevat geen vanilla-deel). `<versie>` is de stub-versie; wordt alleen gebruikt als die nieuwer is dan de draaiende stub. Moet compatibel zijn met de bestaande `.bin`-indeling. |
+| `twofly.json` | aanbevolen | Bijgewerkt manifest (de updater leest het niet). |
+
+Installeren door de launcher: alle bestanden uit de zip komen in de mod-root (de map boven `launcher\`). Een bestaand bestand, ook de draaiende `mw2-launcher.exe`, wordt eerst hernoemd naar `<naam>.old`; daarna komt het nieuwe op zijn plek. Mislukt een bestand, dan wordt alles teruggezet. De `.old`-bestanden worden bij de volgende start opgeruimd. Als de launcher zichzelf vervangt, start hij zich opnieuw (met `--updated`, dus zonder nieuwe controle). De geinstalleerde versie staat in `mw2mod-installed.txt` naast `launcher\`. Is de installatiemap alleen-lezen, dan gaat de mod naar `My Games\...\cache\mod-overlay\` en laadt de launcher `mw2mod.dll` van daar.
+
+### Versie
+
+`mw2-launcher --version` toont `mw2-launcher vX.Y.Z` (releasebuild) of `vX.Y.Z-dev+<hash>` (anders), en de eerste regel van elke run in `logs\launcher.log` is dezelfde versieregel. De exe heeft numerieke FileVersion (`X.Y.Z.0`) en ProductVersion met `+hash`. `build.ps1` houdt `twofly.json` ("version") gelijk aan de projectversie in `CMakeLists.txt`. De versie staat nergens in het spel zelf (MP is VAC-beschermd): niets wordt in `iw4mp.exe` geinjecteerd of gepatcht.
+
+### Updater testen
+
+```powershell
+.\build.ps1                       # bouwt ook tests\updater_unit.cpp (mw2-updater-test.exe)
+..\repack\build.ps1 -StubOnly     # alleen nodig voor het repack-gedeelte van de tests
+.\tests\updater-test.ps1          # -Target unit|launcher|repack
+```
+
+De tests starten het spel niet en maken geen GitHub-release: een kleine nep-GitHub (`tests\updater\serve-release.ps1`, `HttpListener` op 127.0.0.1) serveert een nep-release uit `..\work\updater-test\`. Gebruikt `--dry-run` (stopt voor het starten van het spel) en een tijdelijke My Games-map (`MW2_MYGAMES_DIR`).
