@@ -51,7 +51,7 @@ static int Restart(const fs::path& exe, const fs::path& log) {
 int wmain(int argc, wchar_t** argv) {
     TestFlags flags;
     fs::path gameDir, iw4xDir;
-    std::wstring loaderName = L"iw4x", inject = L"apc", gameArgs;
+    std::wstring loaderName = L"iw4x-plain", inject = L"apc", gameArgs;
     bool dryRun = false, updated = false, postponeOn = false, postponeOff = false, showNoActivate = false, prepareOnly = false, discord = false;
     int winW = 0, winH = 0;
     float customAspect = 0.0f, fov = 0.0f;

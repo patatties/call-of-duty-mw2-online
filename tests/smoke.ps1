@@ -27,7 +27,7 @@ Check ($ltxt -match 'Opties: test;windowed;mute;no-input-capture;no-update') 'la
 Check ($ltxt -match '\[loader:placeholder\]') 'launcher.log: placeholder-loader'
 
 # 1b. iw4x-loader zonder IW4x/game: moet netjes weigeren (exit 1), niets starten
-& $Launcher --test --windowed --mute --no-input-capture --no-update --game-dir $fake --iw4x-dir (Join-Path $BuildDir 'smoke-noiw4x') | Out-Null
+& $Launcher --test --windowed --mute --no-input-capture --no-update --loader iw4x --game-dir $fake --iw4x-dir (Join-Path $BuildDir 'smoke-noiw4x') | Out-Null
 Check ($LASTEXITCODE -eq 1) 'iw4x-loader zonder bestanden: exitcode 1'
 $ltxt = Get-Content $llog -Raw
 Check ($ltxt -match '\[loader:iw4x\] ontbreekt') 'launcher.log: iw4x-loader meldt ontbrekende bestanden'
