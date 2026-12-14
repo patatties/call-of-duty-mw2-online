@@ -13,13 +13,14 @@ static void Usage() {
               "                      [--game-dir <Steam-map MW2>] [--iw4x-dir <map met iw4x.exe>]\n"
               "                      [--loader iw4x|iw4x-plain|placeholder] [--inject apc|remote-thread]\n"
               "                      [--window <B>x<H>] [--aspect auto|standard|custom] [--custom-aspect <b/h>] [--fov <graden>]\n"
-              "                      [--show-noactivate] [--prepare-only]\n"
+              "                      [--show-noactivate] [--prepare-only] [--discord]\n"
               "                      [--game-args \"<extra spelargumenten>\"]\n"
               "Updates: --no-update slaat de controle eenmalig over; --postpone-updates zet 'updates uitstellen' blijvend aan\n"
               "(config\\update.cfg), --resume-updates zet het weer uit. --dry-run stopt voor het starten van het spel;\n"
               "--prepare-only doet ook de controles en de config van de loader, maar start het spel niet.\n"
               "Standaard: --game-dir uit de Steam-registry, --iw4x-dir = My Games\\...\\cache\\iw4x.\n"
               "iw4x-plain: IW4x zonder injectie; --window/--aspect/--custom-aspect/--fov gelden alleen in de testmodus.\n"
+              "Discord rich presence van IW4x staat standaard uit (de launcher zet de pijpnaam in iw4x.dll om); --discord zet hem aan.\n"
               "Bij succes staat de pid van het spel op stdout (pid=<n>).");
 }
 
@@ -51,7 +52,7 @@ int wmain(int argc, wchar_t** argv) {
     TestFlags flags;
     fs::path gameDir, iw4xDir;
     std::wstring loaderName = L"iw4x", inject = L"apc", gameArgs;
-    bool dryRun = false, updated = false, postponeOn = false, postponeOff = false, showNoActivate = false, prepareOnly = false;
+    bool dryRun = false, updated = false, postponeOn = false, postponeOff = false, showNoActivate = false, prepareOnly = false, discord = false;
     int winW = 0, winH = 0;
     float customAspect = 0.0f, fov = 0.0f;
     std::string aspect;
@@ -80,6 +81,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (a == L"--fov" && i + 1 < argc) fov = (float)_wtof(argv[++i]);
         else if (a == L"--show-noactivate") showNoActivate = true;
         else if (a == L"--prepare-only") prepareOnly = true;
+        else if (a == L"--discord") discord = true;
         else if (a.rfind(L"--", 0) == 0 && flags.Set(ToUtf8(a.substr(2)))) {}
         else { std::fwprintf(stderr, L"Onbekende optie: %ls\n", a.c_str()); Usage(); return 2; }
     }
@@ -112,6 +114,7 @@ int wmain(int argc, wchar_t** argv) {
     ctx.extraArgs = gameArgs;
     ctx.winW = winW; ctx.winH = winH; ctx.aspect = aspect; ctx.customAspect = customAspect; ctx.fov = fov;
     ctx.showNoActivate = showNoActivate;
+    ctx.discord = discord;
     if (customAspect > 0.0f && aspect.empty()) ctx.aspect = "custom";
 
     AppendLog(ctx.logFile, std::string("mw2-launcher v") + MW2_VERSION_FULL + " gestart");

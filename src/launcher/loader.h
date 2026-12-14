@@ -29,6 +29,7 @@ struct LoaderContext {
     float customAspect = 0.0f;     // r_customAspectRatio
     float fov = 0.0f;              // cg_fov
     bool showNoActivate = false;   // --show-noactivate: venster zichtbaar maar zonder focus (screenshots)
+    bool discord = false;          // --discord: Discord rich presence van IW4x aan (standaard uit)
 };
 
 class ILoader {

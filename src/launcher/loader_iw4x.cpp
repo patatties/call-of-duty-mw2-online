@@ -21,6 +21,9 @@ namespace {
 // Geteste IW4x-versie (zie work\notes\iw4x-pin.md): iw4x-client r5550 + iw4x-rawfiles v0.3.8.
 constexpr char kPinnedIw4xExe[] = "76218b4965cb91de4577883effd77086dc6a51a7317e77275301a10b7b39bfde";
 constexpr char kPinnedIw4xDll[] = "107f79604bd448cdab743fda361439d9ac1e9d8e5dc60056009c119c376f88d7";
+// Dezelfde iw4x.dll met Discord rich presence uit (plain::SetDiscordIpc: alleen de pijpnaam in .rdata).
+constexpr char kPinnedIw4xDllNoDiscord[] = "a8b005df3a7f25b1cfeed9b67b1f902cfbd8c96b2b026bab01f0f1f6da507588";
+bool DllPinned(const std::string& h) { return h == kPinnedIw4xDll || h == kPinnedIw4xDllNoDiscord; }
 
 std::string Sha256File(const fs::path& file) {
     std::ifstream f(file, std::ios::binary);
@@ -120,10 +123,11 @@ public:
         }
         if (!ok) return false;
 
+        plain::SetDiscordIpc(ctx.iw4xDir / L"iw4x.dll", ctx.discord, plain::LogFn(log));
         std::string he = Sha256File(ctx.iw4xDir / L"iw4x.exe"), hd = Sha256File(ctx.iw4xDir / L"iw4x.dll");
-        bool pinned = he == kPinnedIw4xExe && hd == kPinnedIw4xDll;
+        bool pinned = he == kPinnedIw4xExe && DllPinned(hd);
         log("iw4x.exe sha256 " + he + (he == kPinnedIw4xExe ? " (gepind)" : " (ONBEKEND)"));
-        log("iw4x.dll sha256 " + hd + (hd == kPinnedIw4xDll ? " (gepind)" : " (ONBEKEND)"));
+        log("iw4x.dll sha256 " + hd + (DllPinned(hd) ? " (gepind)" : " (ONBEKEND)"));
         if (!pinned) log("waarschuwing: IW4x-versie wijkt af van de geteste pin (r5550 / v0.3.8); toch starten");
         pinned_ = pinned;
         return true;
@@ -284,10 +288,12 @@ public:
         log("homepath " + ToUtf8(home_.wstring()) + " -> " + ToUtf8(shortHome_));
         log("cdpath (Steam, alleen lezen) " + ToUtf8(ctx.gameDir.wstring()) + " -> " + ToUtf8(shortGame_));
 
+        // Discord rich presence standaard uit (--discord zet hem aan); IW4x heeft er geen dvar voor.
+        plain::SetDiscordIpc(ctx.iw4xDir / L"iw4x.dll", ctx.discord, plain::LogFn(log));
         std::string he = Sha256File(ctx.iw4xDir / L"iw4x.exe"), hd = Sha256File(ctx.iw4xDir / L"iw4x.dll");
         log("iw4x.exe sha256 " + he + (he == kPinnedIw4xExe ? " (gepind)" : " (ONBEKEND)"));
-        log("iw4x.dll sha256 " + hd + (hd == kPinnedIw4xDll ? " (gepind)" : " (ONBEKEND)"));
-        if (he != kPinnedIw4xExe || hd != kPinnedIw4xDll)
+        log("iw4x.dll sha256 " + hd + (DllPinned(hd) ? " (gepind)" : " (ONBEKEND)"));
+        if (he != kPinnedIw4xExe || !DllPinned(hd))
             log("waarschuwing: IW4x-versie wijkt af van de geteste pin (r5550 / v0.3.8); toch starten");
 
         plain::LogFn lf = log;
@@ -297,19 +303,22 @@ public:
             if (ctx.winW > 0 && ctx.winH > 0) { t.width = ctx.winW; t.height = ctx.winH; }
             {   // venster binnen het bureaublad houden (bv. 1920x540 op een 1920-breed scherm: x = 0)
                 plain::DisplayInfo d = plain::PrimaryDisplay();
+                // Maat buiten de modelijst (bv. 1920x822 = 21:9): r_mode zou terugvallen op 640x480, dus r_customMode.
+                t.customMode = !plain::ModeInAdapterList(d.device, t.width, t.height);
                 if (d.width > 0 && t.width + 64 + 16 > d.width) t.x = 0;
                 if (d.height > 0 && t.height + 64 + 40 > d.height) t.y = 0;
             }
-            winX_ = t.x; winY_ = t.y;
+            winX_ = t.x; winY_ = t.y; customMode_ = t.customMode;
             if (!ctx.aspect.empty()) t.aspect = ctx.aspect;
             t.customAspect = ctx.customAspect;
             if (ctx.fov > 0) t.fov = ctx.fov;
-            return plain::WriteTestConfig(home_, t, lf);
+            return plain::WriteTestConfig(home_, t, lf) && plain::SyncConfigForReading(home_, lf);
         }
         plain::DisplayInfo d = plain::PrimaryDisplay();
         log("primair beeldscherm: " + ToUtf8(d.device) + " " + std::to_string(d.width) + "x" + std::to_string(d.height) +
             " @ " + std::to_string(d.hz) + " Hz");
-        return plain::WriteFirstRunConfig(home_, d, lf);
+        return plain::ApplyDisplayDefaults(home_, ctx.myGames / L"config" / L"iw4x-display.cfg", d, lf) &&
+               plain::SyncConfigForReading(home_, lf);
     }
 
     bool Launch(LoaderContext& ctx) override {
@@ -320,8 +329,10 @@ public:
         if (test) {
             int w = ctx.winW > 0 ? ctx.winW : 1280, h = ctx.winH > 0 ? ctx.winH : 720;
             // +set wint na de configs (IW4x zet de x86-passes terug), dus dit gaat vóór iw4x_config.cfg.
-            args += L" +set r_displayMode windowed +set r_fullscreen 0 +set r_noborder 0 +set r_mode " +
-                    std::to_wstring(w) + L"x" + std::to_wstring(h) + L" +set vid_xpos " + std::to_wstring(winX_) +
+            std::wstring res = std::to_wstring(w) + L"x" + std::to_wstring(h);
+            args += L" +set r_displayMode windowed +set r_fullscreen 0 +set r_noborder 0" +
+                    (customMode_ ? L" +set r_customMode " + res : L" +set r_mode " + res) +
+                    L" +set vid_xpos " + std::to_wstring(winX_) +
                     L" +set vid_ypos " + std::to_wstring(winY_) + L" +set g_firstLaunch 0";
         }
         if (ctx.flags.mute || ctx.flags.test) args += L" +set snd_volume 0";
@@ -371,6 +382,7 @@ private:
     fs::path home_;
     std::wstring shortHome_, shortGame_;
     int winX_ = 64, winY_ = 64;
+    bool customMode_ = false;
 };
 
 }  // namespace
