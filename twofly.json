@@ -1,0 +1,14 @@
+{
+  "id": "call-of-duty-mw2",
+  "title": "Call of Duty: Modern Warfare 2",
+  "type": "mod",
+  "version": "0.1.0",
+  "requires_vanilla": {
+    "files": ["iw4mp.exe"],
+    "sha256": { "iw4mp.exe": "926F8A47959F2B24420898D07F599883E0866050D42D5289F94EEF546A4A3492" }
+  },
+  "entry": "launcher/mw2-launcher.exe",
+  "update": { "provider": "github-releases", "repo": "patatties/call-of-duty-mw2-online" },
+  "save_dir": "%DOCUMENTS%\\My Games\\Call of Duty Modern Warfare 2",
+  "multiplayer": { "lan": true, "steam": true, "steam_app_id": 10190 }
+}

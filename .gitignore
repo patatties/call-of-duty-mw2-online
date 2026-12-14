@@ -1,0 +1,13 @@
+# Build-uitvoer
+dist/
+build/
+out/
+# Game-bestanden: nooit in deze repo
+*.iwd
+*.ff
+*.exe
+*.dll
+*.bin
+*.sabs
+*.sabl
+# Uitzonderingen: niets (binaire uitvoer staat in dist/ of work/build/)

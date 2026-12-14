@@ -1,0 +1,7 @@
+configure_file(launcher.rc.in ${CMAKE_CURRENT_BINARY_DIR}/launcher.rc @ONLY)
+add_executable(mw2-launcher main.cpp loader.h loader_placeholder.cpp ${CMAKE_CURRENT_BINARY_DIR}/launcher.rc)
+target_include_directories(mw2-launcher PRIVATE ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(mw2-launcher PRIVATE shell32 ole32 uuid)
+if(MSVC)
+  target_link_options(mw2-launcher PRIVATE /MANIFEST:NO)  # manifest zit in de .rc (PerMonitorV2)
+endif()

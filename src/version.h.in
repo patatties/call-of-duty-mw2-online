@@ -1,0 +1,9 @@
+// Gegenereerd door CMake uit src/version.h.in. Niet handmatig bewerken.
+#pragma once
+#define MW2_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define MW2_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define MW2_VERSION_PATCH @PROJECT_VERSION_PATCH@
+#define MW2_VERSION_SEMVER "@PROJECT_VERSION@"
+#define MW2_GIT_HASH "@MW2_GIT_HASH@"
+// Releasebuild: alleen semver. Anders: semver-dev+<korte hash>.
+#define MW2_VERSION_FULL "@MW2_VERSION_FULL@"
