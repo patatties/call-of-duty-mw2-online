@@ -1,4 +1,4 @@
-#include "hooks.h"
+﻿#include "hooks.h"
 
 #ifdef MW2_WITH_MINHOOK
 #include <MinHook.h>
@@ -8,7 +8,10 @@ namespace mw2::hooks {
 
 #ifdef MW2_WITH_MINHOOK
 
-bool Init() { return MH_Initialize() == MH_OK; }
+bool Init() {
+    MH_STATUS s = MH_Initialize();
+    return s == MH_OK || s == MH_ERROR_ALREADY_INITIALIZED;  // ingame::Install kan al eerder hebben geinitialiseerd
+}
 void Shutdown() { MH_Uninitialize(); }
 bool Install(const char* name, void* target, void* detour, void** original) {
     if (MH_CreateHook(target, detour, original) != MH_OK || MH_EnableHook(target) != MH_OK) {

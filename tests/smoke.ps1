@@ -17,7 +17,7 @@ function Check($ok, $msg) { if ($ok) { Write-Host "OK    $msg" } else { Write-Ho
 
 # 1. Launcher
 $fake = Join-Path $BuildDir 'smoke-fakegame'
-& $Launcher --test --windowed --mute --no-input-capture --no-update --game-dir $fake
+& $Launcher --test --windowed --mute --no-input-capture --no-update --game-dir $fake --loader placeholder
 Check ($LASTEXITCODE -eq 0) 'launcher exitcode 0'
 foreach ($d in 'config', 'saves', 'logs', 'cache') { Check (Test-Path (Join-Path $My $d)) "map $d aangemaakt" }
 $llog = Join-Path $My 'logs\launcher.log'
@@ -26,6 +26,12 @@ Check ($ltxt -match 'mw2-launcher \d+\.\d+\.\d+-dev\+\S+ gestart') 'launcher.log
 Check ($ltxt -match 'Opties: test;windowed;mute;no-input-capture;no-update') 'launcher.log: opties'
 Check ($ltxt -match '\[loader:placeholder\]') 'launcher.log: placeholder-loader'
 
+# 1b. iw4x-loader zonder IW4x/game: moet netjes weigeren (exit 1), niets starten
+& $Launcher --test --windowed --mute --no-input-capture --no-update --game-dir $fake --iw4x-dir (Join-Path $BuildDir 'smoke-noiw4x') | Out-Null
+Check ($LASTEXITCODE -eq 1) 'iw4x-loader zonder bestanden: exitcode 1'
+$ltxt = Get-Content $llog -Raw
+Check ($ltxt -match '\[loader:iw4x\] ontbreekt') 'launcher.log: iw4x-loader meldt ontbrekende bestanden'
+
 # 2. DLL in testhost (leest testflags uit config\testmode.cfg dat de launcher schreef)
 & $Host_ $Dll
 Check ($LASTEXITCODE -eq 0) 'testhost exitcode 0'
@@ -33,7 +39,8 @@ $mlog = Join-Path $My 'logs\mw2mod.log'
 $mtxt = if (Test-Path $mlog) { Get-Content $mlog -Raw } else { '' }
 Check ($mtxt -match 'mw2mod \d+\.\d+\.\d+-dev\+\S+ geladen') 'mw2mod.log: "geladen"-regel'
 Check ($mtxt -match 'testflags \(config\): test;windowed;mute;no-input-capture;no-update') 'mw2mod.log: testflags uit config'
-Check ($mtxt -match 'hooklaag: stub') 'mw2mod.log: hooklaag stub'
+$expHook = if ($env:MW2_EXPECT_HOOK) { $env:MW2_EXPECT_HOOK } else { 'stub|minhook' }
+Check ($mtxt -match "hooklaag: ($expHook)") "mw2mod.log: hooklaag ($expHook)"
 
 if ($fail) { Write-Host "$fail controle(s) mislukt"; exit 1 }
 Write-Host 'Smoke-test geslaagd'

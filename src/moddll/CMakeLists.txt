@@ -1,5 +1,5 @@
 configure_file(moddll.rc.in ${CMAKE_CURRENT_BINARY_DIR}/moddll.rc @ONLY)
-set(MODDLL_SRC moddll.cpp hooks.cpp hooks.h ${CMAKE_CURRENT_BINARY_DIR}/moddll.rc)
+set(MODDLL_SRC moddll.cpp hooks.cpp hooks.h ingame.cpp ingame.h ${CMAKE_CURRENT_BINARY_DIR}/moddll.rc)
 
 if(MW2_WITH_MINHOOK)
   set(MH ${CMAKE_SOURCE_DIR}/third_party/minhook)
@@ -7,13 +7,14 @@ if(MW2_WITH_MINHOOK)
     message(FATAL_ERROR "MW2_WITH_MINHOOK=ON maar third_party/minhook/include/MinHook.h ontbreekt (zie third_party/minhook/README.md)")
   endif()
   file(GLOB MH_SRC ${MH}/src/*.c ${MH}/src/hde/hde64.c)
+  set_source_files_properties(${MH_SRC} PROPERTIES COMPILE_OPTIONS "/wd4201;/wd4244;/wd4310;/wd4701")  # upstream-code: geen eigen waarschuwingen
   list(APPEND MODDLL_SRC ${MH_SRC})
 endif()
 
 add_library(mw2mod SHARED ${MODDLL_SRC})
 set_target_properties(mw2mod PROPERTIES PREFIX "")
 target_include_directories(mw2mod PRIVATE ${CMAKE_BINARY_DIR}/generated)
-target_link_libraries(mw2mod PRIVATE shell32 ole32 uuid)
+target_link_libraries(mw2mod PRIVATE shell32 ole32 uuid ws2_32)
 if(MW2_WITH_MINHOOK)
   target_include_directories(mw2mod PRIVATE ${MH}/include ${MH}/src)
   target_compile_definitions(mw2mod PRIVATE MW2_WITH_MINHOOK=1)
