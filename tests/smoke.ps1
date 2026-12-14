@@ -32,6 +32,12 @@ Check ($LASTEXITCODE -eq 1) 'iw4x-loader zonder bestanden: exitcode 1'
 $ltxt = Get-Content $llog -Raw
 Check ($ltxt -match '\[loader:iw4x\] ontbreekt') 'launcher.log: iw4x-loader meldt ontbrekende bestanden'
 
+# 1c. iw4x-plain-loader (zonder injectie) zonder IW4x/game: ook netjes weigeren, niets starten
+& $Launcher --test --windowed --mute --no-input-capture --no-update --loader iw4x-plain --game-dir $fake --iw4x-dir (Join-Path $BuildDir 'smoke-noiw4x') | Out-Null
+Check ($LASTEXITCODE -eq 1) 'iw4x-plain zonder bestanden: exitcode 1'
+$ltxt = Get-Content $llog -Raw
+Check ($ltxt -match '\[loader:iw4x-plain\] ontbreekt') 'launcher.log: iw4x-plain meldt ontbrekende bestanden'
+
 # 2. DLL in testhost (leest testflags uit config\testmode.cfg dat de launcher schreef)
 & $Host_ $Dll
 Check ($LASTEXITCODE -eq 0) 'testhost exitcode 0'

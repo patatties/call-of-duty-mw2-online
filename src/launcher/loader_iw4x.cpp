@@ -8,6 +8,7 @@
 // IW4x' Loader::Initialize. Met --inject remote-thread wordt eerst hervat, gewacht tot kernel32
 // er is en dan LoadLibraryW via CreateRemoteThread aangeroepen (later en racegevoelig).
 #include "loader.h"
+#include "iw4x_plain.h"
 
 #include <bcrypt.h>
 #include <psapi.h>
@@ -237,9 +238,145 @@ private:
     void* remoteMem_ = nullptr;
 };
 
+// IW4x zonder injectie (--loader iw4x-plain): iw4x.exe gewoon starten (niet suspended, geen APC,
+// geen remote thread, geen DLL van ons). Omdat we schrijfacties niet meer kunnen omleiden, krijgt
+// IW4x zelf andere zoekpaden (zie work\notes\iw4x-plain.md en iw4x-client src/Components/Modules/FileSystem.cpp):
+//  - BASE_INSTALL = Steam-map: IW4x leest de fastfiles (zone\) direct van Sys_HomePath() = BASE_INSTALL;
+//  - +set fs_cdpath <Steam-map, 8.3>: zoekpad voor main\*.iwd van het spel (alleen lezen);
+//  - fs_basepath blijft de cwd = IW4x_INSTALL (onze IW4x-map: players\*.stat, mods, zone-conversie);
+//  - +set fs_homepath <My Games\...\saves\iw4x, 8.3>: hier schrijft het spel (players\iw4x_config.cfg,
+//    userraw\logs\console_mp.log). IW4x zet die dvars vóór de FS-start (FS_InitFilesystem_SEH_InitLanguage_Hk).
+// Paden moeten zonder spaties: IW4x haalt alle aanhalingstekens uit de opdrachtregel (Flags::ParseFlags).
+class Iw4xPlainLoader final : public ILoader {
+public:
+    const char* Name() const override { return "iw4x-plain"; }
+
+    bool Prepare(LoaderContext& ctx) override {
+        auto log = [&](const std::string& s) { AppendLog(ctx.logFile, "[loader:iw4x-plain] " + s); };
+        std::error_code ec;
+        bool ok = true;
+        auto need = [&](const fs::path& p, const char* what) {
+            if (!fs::exists(p, ec)) { log(std::string("ontbreekt (") + what + "): " + ToUtf8(p.wstring())); ok = false; }
+        };
+        if (ctx.gameDir.empty()) { log("geen game-dir (gebruik --game-dir)"); return false; }
+        if (ctx.iw4xDir.empty()) { log("geen iw4x-dir (gebruik --iw4x-dir)"); return false; }
+        need(ctx.gameDir / L"iw4mp.exe", "Steam-MW2");
+        need(ctx.gameDir / L"bink2w64.dll", "Steam-MW2");
+        need(ctx.gameDir / L"main", "Steam-MW2");
+        need(ctx.iw4xDir / L"iw4x.exe", "IW4x rawfiles");
+        need(ctx.iw4xDir / L"iw4x.dll", "IW4x client");
+        need(ctx.iw4xDir / L"iw4x", "IW4x rawfiles");
+        if (IsInside(ctx.iw4xDir, ctx.gameDir)) { log("weigering: iw4x-dir ligt in de Steam-map"); ok = false; }
+        home_ = ctx.flags.test ? ctx.myGames / L"cache" / L"iw4x-testhome" : ctx.myGames / L"saves" / L"iw4x";
+        if (IsInside(home_, ctx.gameDir) || IsInside(ctx.gameDir, home_)) { log("weigering: homepath en Steam-map overlappen"); ok = false; }
+        if (!ok) return false;
+
+        fs::create_directories(home_ / L"players", ec);
+        shortHome_ = plain::SafeShortPath(home_);
+        shortGame_ = plain::SafeShortPath(ctx.gameDir);
+        if (shortHome_.empty() || shortGame_.empty()) {
+            // Zonder spatievrij pad zou IW4x terugvallen op fs_homepath = BASE_INSTALL = de Steam-map.
+            log("weigering: geen 8.3-pad zonder spaties voor " + std::string(shortHome_.empty() ? "homepath " + ToUtf8(home_.wstring()) : "") +
+                (shortGame_.empty() ? " Steam-map " + ToUtf8(ctx.gameDir.wstring()) : "") +
+                "; IW4x zou anders in de Steam-map schrijven");
+            return false;
+        }
+        log("homepath " + ToUtf8(home_.wstring()) + " -> " + ToUtf8(shortHome_));
+        log("cdpath (Steam, alleen lezen) " + ToUtf8(ctx.gameDir.wstring()) + " -> " + ToUtf8(shortGame_));
+
+        std::string he = Sha256File(ctx.iw4xDir / L"iw4x.exe"), hd = Sha256File(ctx.iw4xDir / L"iw4x.dll");
+        log("iw4x.exe sha256 " + he + (he == kPinnedIw4xExe ? " (gepind)" : " (ONBEKEND)"));
+        log("iw4x.dll sha256 " + hd + (hd == kPinnedIw4xDll ? " (gepind)" : " (ONBEKEND)"));
+        if (he != kPinnedIw4xExe || hd != kPinnedIw4xDll)
+            log("waarschuwing: IW4x-versie wijkt af van de geteste pin (r5550 / v0.3.8); toch starten");
+
+        plain::LogFn lf = log;
+        bool test = ctx.flags.test || ctx.flags.windowed;
+        if (test) {
+            plain::TestConfig t;
+            if (ctx.winW > 0 && ctx.winH > 0) { t.width = ctx.winW; t.height = ctx.winH; }
+            {   // venster binnen het bureaublad houden (bv. 1920x540 op een 1920-breed scherm: x = 0)
+                plain::DisplayInfo d = plain::PrimaryDisplay();
+                if (d.width > 0 && t.width + 64 + 16 > d.width) t.x = 0;
+                if (d.height > 0 && t.height + 64 + 40 > d.height) t.y = 0;
+            }
+            winX_ = t.x; winY_ = t.y;
+            if (!ctx.aspect.empty()) t.aspect = ctx.aspect;
+            t.customAspect = ctx.customAspect;
+            if (ctx.fov > 0) t.fov = ctx.fov;
+            return plain::WriteTestConfig(home_, t, lf);
+        }
+        plain::DisplayInfo d = plain::PrimaryDisplay();
+        log("primair beeldscherm: " + ToUtf8(d.device) + " " + std::to_string(d.width) + "x" + std::to_string(d.height) +
+            " @ " + std::to_string(d.hz) + " Hz");
+        return plain::WriteFirstRunConfig(home_, d, lf);
+    }
+
+    bool Launch(LoaderContext& ctx) override {
+        auto log = [&](const std::string& s) { AppendLog(ctx.logFile, "[loader:iw4x-plain] " + s); };
+        const bool test = ctx.flags.test || ctx.flags.windowed;
+
+        std::wstring args = L"iw4x.exe -nointro +set fs_cdpath " + shortGame_ + L" +set fs_homepath " + shortHome_;
+        if (test) {
+            int w = ctx.winW > 0 ? ctx.winW : 1280, h = ctx.winH > 0 ? ctx.winH : 720;
+            // +set wint na de configs (IW4x zet de x86-passes terug), dus dit gaat vóór iw4x_config.cfg.
+            args += L" +set r_displayMode windowed +set r_fullscreen 0 +set r_noborder 0 +set r_mode " +
+                    std::to_wstring(w) + L"x" + std::to_wstring(h) + L" +set vid_xpos " + std::to_wstring(winX_) +
+                    L" +set vid_ypos " + std::to_wstring(winY_) + L" +set g_firstLaunch 0";
+        }
+        if (ctx.flags.mute || ctx.flags.test) args += L" +set snd_volume 0";
+        if (ctx.flags.noInputCapture || ctx.flags.test) args += L" +set m_rawinput 0";
+        if (!ctx.extraArgs.empty()) args += L" " + ctx.extraArgs;
+
+        auto env = BuildEnvBlock({
+            { L"IW4x_INSTALL", ctx.iw4xDir.wstring() },
+            { L"BASE_INSTALL", ctx.gameDir.wstring() },
+            { L"PATH", ctx.gameDir.wstring() + L";" + GetEnv(L"PATH") },  // bink2w64.dll uit de Steam-map
+        });
+
+        STARTUPINFOW si{ sizeof(si) };
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        // Test: geminimaliseerd en zonder focus (of zichtbaar zonder focus voor screenshots).
+        si.wShowWindow = (WORD)(test ? (ctx.showNoActivate ? SW_SHOWNOACTIVATE : SW_SHOWMINNOACTIVE) : SW_SHOWNORMAL);
+        PROCESS_INFORMATION pi{};
+        std::wstring exe = (ctx.iw4xDir / L"iw4x.exe").wstring();
+        std::wstring cwd = ctx.iw4xDir.wstring();
+        std::vector<wchar_t> cmd(args.begin(), args.end());
+        cmd.push_back(0);
+        log("start (geen injectie): " + ToUtf8(exe) + " | args: " + ToUtf8(args));
+        log("env: IW4x_INSTALL=" + ToUtf8(ctx.iw4xDir.wstring()) + " BASE_INSTALL=" + ToUtf8(ctx.gameDir.wstring()) + " | cwd: " + ToUtf8(cwd));
+        if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_UNICODE_ENVIRONMENT,
+                            env.data(), cwd.c_str(), &si, &pi)) {
+            log("CreateProcess mislukt: " + std::to_string(GetLastError()));
+            return false;
+        }
+        CloseHandle(pi.hThread);
+        ctx.pid = pi.dwProcessId;
+        std::printf("pid=%lu\n", ctx.pid);
+        std::fflush(stdout);
+        ctx.pidReported = true;
+        log("gestart, pid " + std::to_string(pi.dwProcessId));
+
+        if (ctx.flags.mute || ctx.flags.test) {
+            // Ons eigen proces dempt de audiosessie van het spel via de Windows-API (geen injectie)
+            // en blijft daarvoor draaien tot het spel stopt.
+            unsigned long code = plain::MuteUntilExit(pi.hProcess, pi.dwProcessId, plain::LogFn(log));
+            log("spel gestopt, exitcode " + std::to_string(code));
+        }
+        CloseHandle(pi.hProcess);
+        return true;
+    }
+
+private:
+    fs::path home_;
+    std::wstring shortHome_, shortGame_;
+    int winX_ = 64, winY_ = 64;
+};
+
 }  // namespace
 
 std::unique_ptr<ILoader> CreateIw4xLoader() { return std::make_unique<Iw4xLoader>(); }
+std::unique_ptr<ILoader> CreateIw4xPlainLoader() { return std::make_unique<Iw4xPlainLoader>(); }
 
 fs::path DefaultSteamGameDir() {
     wchar_t buf[1024];

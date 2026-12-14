@@ -1,6 +1,7 @@
 // Abstracte loader: hoe de mod-DLL in het spel komt. Elke methode is een
 // implementatie van ILoader; de launcher kiest er een (--loader).
 //  - iw4x:        iw4x.exe (IW4x x64) suspended starten en mw2mod.dll injecteren (standaard)
+//  - iw4x-plain:  iw4x.exe gewoon starten, zonder injectie en zonder mw2mod.dll (schrijft via fs_homepath in My Games)
 //  - placeholder: logt alleen wat er zou gebeuren (voor smoke-tests zonder game)
 #pragma once
 #include <filesystem>
@@ -21,6 +22,13 @@ struct LoaderContext {
     std::wstring inject = L"apc";  // "apc" (early-bird APC, standaard) of "remote-thread"
     std::wstring extraArgs;        // extra spelargumenten (--game-args)
     unsigned long pid = 0;         // na Launch: pid van het gestarte spel
+    bool pidReported = false;      // loader heeft "pid=" al op stdout gezet
+    // Alleen iw4x-plain, testmodus: venster en beeldverhouding (--window, --aspect, --custom-aspect, --fov)
+    int winW = 0, winH = 0;
+    std::string aspect;            // r_aspectRatio: auto | standard | "wide 16:9" | custom
+    float customAspect = 0.0f;     // r_customAspectRatio
+    float fov = 0.0f;              // cg_fov
+    bool showNoActivate = false;   // --show-noactivate: venster zichtbaar maar zonder focus (screenshots)
 };
 
 class ILoader {
@@ -35,6 +43,7 @@ public:
 
 std::unique_ptr<ILoader> CreatePlaceholderLoader();
 std::unique_ptr<ILoader> CreateIw4xLoader();
+std::unique_ptr<ILoader> CreateIw4xPlainLoader();
 
 // Standaard Steam-installatiemap van MW2 (registry SteamPath), of leeg.
 fs::path DefaultSteamGameDir();

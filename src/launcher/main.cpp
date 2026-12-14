@@ -11,11 +11,15 @@ static void Usage() {
               "Gebruik: mw2-launcher [--version] [--test] [--windowed] [--mute] [--no-input-capture] [--no-update]\n"
               "                      [--postpone-updates | --resume-updates] [--dry-run]\n"
               "                      [--game-dir <Steam-map MW2>] [--iw4x-dir <map met iw4x.exe>]\n"
-              "                      [--loader iw4x|placeholder] [--inject apc|remote-thread]\n"
+              "                      [--loader iw4x|iw4x-plain|placeholder] [--inject apc|remote-thread]\n"
+              "                      [--window <B>x<H>] [--aspect auto|standard|custom] [--custom-aspect <b/h>] [--fov <graden>]\n"
+              "                      [--show-noactivate] [--prepare-only]\n"
               "                      [--game-args \"<extra spelargumenten>\"]\n"
               "Updates: --no-update slaat de controle eenmalig over; --postpone-updates zet 'updates uitstellen' blijvend aan\n"
-              "(config\\update.cfg), --resume-updates zet het weer uit. --dry-run stopt voor het starten van het spel.\n"
+              "(config\\update.cfg), --resume-updates zet het weer uit. --dry-run stopt voor het starten van het spel;\n"
+              "--prepare-only doet ook de controles en de config van de loader, maar start het spel niet.\n"
               "Standaard: --game-dir uit de Steam-registry, --iw4x-dir = My Games\\...\\cache\\iw4x.\n"
+              "iw4x-plain: IW4x zonder injectie; --window/--aspect/--custom-aspect/--fov gelden alleen in de testmodus.\n"
               "Bij succes staat de pid van het spel op stdout (pid=<n>).");
 }
 
@@ -47,7 +51,10 @@ int wmain(int argc, wchar_t** argv) {
     TestFlags flags;
     fs::path gameDir, iw4xDir;
     std::wstring loaderName = L"iw4x", inject = L"apc", gameArgs;
-    bool dryRun = false, updated = false, postponeOn = false, postponeOff = false;
+    bool dryRun = false, updated = false, postponeOn = false, postponeOff = false, showNoActivate = false, prepareOnly = false;
+    int winW = 0, winH = 0;
+    float customAspect = 0.0f, fov = 0.0f;
+    std::string aspect;
     for (int i = 1; i < argc; ++i) {
         std::wstring a = argv[i];
         if (a == L"--help" || a == L"-h" || a == L"/?") { Usage(); return 0; }
@@ -67,10 +74,17 @@ int wmain(int argc, wchar_t** argv) {
         else if (a == L"--loader" && i + 1 < argc) loaderName = argv[++i];
         else if (a == L"--inject" && i + 1 < argc) inject = argv[++i];
         else if (a == L"--game-args" && i + 1 < argc) gameArgs = argv[++i];
+        else if (a == L"--window" && i + 1 < argc) { if (swscanf(argv[++i], L"%dx%d", &winW, &winH) != 2 || winW < 320 || winH < 200) { Usage(); return 2; } }
+        else if (a == L"--aspect" && i + 1 < argc) aspect = ToUtf8(argv[++i]);
+        else if (a == L"--custom-aspect" && i + 1 < argc) customAspect = (float)_wtof(argv[++i]);
+        else if (a == L"--fov" && i + 1 < argc) fov = (float)_wtof(argv[++i]);
+        else if (a == L"--show-noactivate") showNoActivate = true;
+        else if (a == L"--prepare-only") prepareOnly = true;
         else if (a.rfind(L"--", 0) == 0 && flags.Set(ToUtf8(a.substr(2)))) {}
         else { std::fwprintf(stderr, L"Onbekende optie: %ls\n", a.c_str()); Usage(); return 2; }
     }
-    if (loaderName != L"iw4x" && loaderName != L"placeholder") { Usage(); return 2; }
+    if (loaderName != L"iw4x" && loaderName != L"iw4x-plain" && loaderName != L"placeholder") { Usage(); return 2; }
+    if (!aspect.empty() && aspect != "auto" && aspect != "standard" && aspect != "custom") { Usage(); return 2; }
     if (inject != L"apc" && inject != L"remote-thread") { Usage(); return 2; }
 
     fs::path myGames = MyGamesDir();
@@ -96,6 +110,9 @@ int wmain(int argc, wchar_t** argv) {
     ctx.flags = flags;
     ctx.inject = inject;
     ctx.extraArgs = gameArgs;
+    ctx.winW = winW; ctx.winH = winH; ctx.aspect = aspect; ctx.customAspect = customAspect; ctx.fov = fov;
+    ctx.showNoActivate = showNoActivate;
+    if (customAspect > 0.0f && aspect.empty()) ctx.aspect = "custom";
 
     AppendLog(ctx.logFile, std::string("mw2-launcher v") + MW2_VERSION_FULL + " gestart");
     AppendLog(ctx.logFile, "Opties: " + (flags.ToString().empty() ? std::string("(geen)") : flags.ToString()) +
@@ -160,10 +177,17 @@ int wmain(int argc, wchar_t** argv) {
 
     if (dryRun) { AppendLog(ctx.logFile, "dry-run: stop voor het starten van het spel (mod-map: " + ToUtf8(ctx.modDir.wstring()) + ")"); return 0; }
 
-    auto loader = loaderName == L"placeholder" ? CreatePlaceholderLoader() : CreateIw4xLoader();
-    AppendLog(ctx.logFile, std::string("Loader: ") + loader->Name() + ", injectie: " + ToUtf8(inject));
+    auto loader = loaderName == L"placeholder"  ? CreatePlaceholderLoader()
+                : loaderName == L"iw4x-plain" ? CreateIw4xPlainLoader()
+                                              : CreateIw4xLoader();
+    AppendLog(ctx.logFile, std::string("Loader: ") + loader->Name() + ", injectie: " + (loaderName == L"iw4x" ? ToUtf8(inject) : std::string("geen")));
+    if (prepareOnly) {
+        bool p = loader->Prepare(ctx);
+        AppendLog(ctx.logFile, std::string("prepare-only: ") + (p ? "klaar, spel niet gestart" : "mislukt"));
+        return p ? 0 : 1;
+    }
     bool ok = loader->Prepare(ctx) && loader->Launch(ctx);
-    if (ok && ctx.pid) std::printf("pid=%lu\n", ctx.pid);
+    if (ok && ctx.pid && !ctx.pidReported) std::printf("pid=%lu\n", ctx.pid);
     AppendLog(ctx.logFile, ok ? "Klaar" : "Mislukt");
     return ok ? 0 : 1;
 }

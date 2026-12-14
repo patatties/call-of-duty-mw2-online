@@ -1,5 +1,5 @@
 configure_file(launcher.rc.in ${CMAKE_CURRENT_BINARY_DIR}/launcher.rc @ONLY)
-add_executable(mw2-launcher main.cpp loader.h loader_placeholder.cpp loader_iw4x.cpp ${CMAKE_CURRENT_BINARY_DIR}/launcher.rc)
+add_executable(mw2-launcher main.cpp loader.h loader_placeholder.cpp loader_iw4x.cpp iw4x_plain.h iw4x_plain.cpp ${CMAKE_CURRENT_BINARY_DIR}/launcher.rc)
 target_include_directories(mw2-launcher PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(mw2-launcher PRIVATE shell32 ole32 uuid bcrypt advapi32)
 if(MSVC)
