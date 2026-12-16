@@ -26,6 +26,7 @@ Vereist Visual Studio 2022 Build Tools (C++, bevat CMake en Ninja). C++20, x64.
 .\build.ps1 -Release        # versie zonder -dev+hash
 .\build.ps1 -WithMinHook    # met MinHook (nodig voor bewaking en testmodus-hooks)
 .\tests\smoke.ps1           # smoke-test (geen game nodig)
+.\tests\iw4x-install-test.ps1   # ophalen van IW4x, tegen een nep-GitHub op 127.0.0.1
 ```
 
 `dist\` en `build\` staan in `.gitignore`. De build downloadt niets.
@@ -44,7 +45,7 @@ Voor geautomatiseerde tests overschrijft `MW2_MYGAMES_DIR` de My Games-map, zoda
 ## Licentie en IW4x
 
 GPL-3.0-or-later (zie `LICENSE`).
-De mod draait naast IW4x (GPL-3.0, https://github.com/iw4x): getest met iw4x-client r5550 + iw4x-rawfiles v0.3.8. Deze repo bevat geen IW4x-bestanden; IW4x wordt apart van de officiële GitHub-releases gehaald.
+De mod draait naast IW4x (GPL-3.0, https://github.com/iw4x): getest met iw4x-client r5550 + iw4x-rawfiles v0.3.8. Deze repo bevat geen IW4x-bestanden; de launcher haalt IW4x bij de eerste start zelf op van de officiële releases (github.com/iw4x, ± 835 MB) naar `My Games\...\cache\iw4x`. `iw4x-pin.txt` legt de versie vast, met SHA-256 per download en per bestand; klopt iets niet, dan wordt er niets geïnstalleerd. Ontbreekt of verandert later een bestand, dan wordt dat hersteld. Lukt het niet, dan toont de launcher een melding (exitcode 5; 4 = MW2 niet gevonden in Steam). `--no-update` downloadt nooit; met een eigen `--iw4x-dir` beheert de launcher die map niet.
 
 ## Updates en release-assets
 

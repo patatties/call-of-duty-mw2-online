@@ -2,6 +2,7 @@
 
 #include "version.h"
 #include "loader.h"
+#include "iw4x_install.h"
 #include "../common/updater.h"
 
 using namespace mw2;
@@ -29,6 +30,19 @@ static std::string InstalledVersion(const fs::path& root) {
     std::string t = ReadAll(root / L"mw2mod-installed.txt");
     while (!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ')) t.pop_back();
     return t;
+}
+
+// Fout melden: log, stderr en (buiten de testmodus) een venster; vanuit TwoFly is er anders niets te zien.
+static int Fail(const LoaderContext& ctx, int code, const std::wstring& msg) {
+    std::string one = ToUtf8(msg);
+    for (char& c : one) if (c == 0x0A) c = 0x20;
+    AppendLog(ctx.logFile, "Mislukt: " + one);
+    std::fprintf(stderr, "%s\n", ToUtf8(msg).c_str());
+    if (!ctx.flags.test) {
+        std::wstring t = msg + L"\n\nLog: " + ctx.logFile.wstring();
+        MessageBoxW(nullptr, t.c_str(), L"Call of Duty MW2 Online", MB_OK | MB_ICONERROR);
+    }
+    return code;
 }
 
 // Start dezelfde exe opnieuw (na vervangen van de launcher zelf), wacht en geeft de exitcode door.
@@ -180,17 +194,32 @@ int wmain(int argc, wchar_t** argv) {
 
     if (dryRun) { AppendLog(ctx.logFile, "dry-run: stop voor het starten van het spel (mod-map: " + ToUtf8(ctx.modDir.wstring()) + ")"); return 0; }
 
+    // Met een eigen --iw4x-dir beheert de launcher die map niet.
+    const bool managedIw4x = loaderName != L"placeholder" && iw4xDir == myGames / L"cache" / L"iw4x";
+    if (managedIw4x && !fs::exists(gameDir / L"iw4mp.exe", ec))
+        return Fail(ctx, 4, L"Modern Warfare 2 (multiplayer) is niet gevonden in Steam.\n\nInstalleer het spel eerst in Steam en start daarna opnieuw.\n\nGezocht in: " +
+                                (gameDir.empty() ? std::wstring(L"(Steam niet gevonden)") : gameDir.wstring()));
+    if (managedIw4x) {
+        auto r = iw4x::Ensure(ctx.modDir.parent_path() / L"iw4x-pin.txt", myGames, !flags.noUpdate, !mw2upd::ReadPostpone(myGames),
+                              [&](const std::string& s) { AppendLog(ctx.logFile, "iw4x: " + s); });
+        if (!r.ok) return Fail(ctx, 5, r.message);
+    }
+
     auto loader = loaderName == L"placeholder"  ? CreatePlaceholderLoader()
                 : loaderName == L"iw4x-plain" ? CreateIw4xPlainLoader()
                                               : CreateIw4xLoader();
     AppendLog(ctx.logFile, std::string("Loader: ") + loader->Name() + ", injectie: " + (loaderName == L"iw4x" ? ToUtf8(inject) : std::string("geen")));
     if (prepareOnly) {
         bool p = loader->Prepare(ctx);
+        if (managedIw4x) iw4x::RefreshManifestEntry(myGames, "iw4x.dll");
         AppendLog(ctx.logFile, std::string("prepare-only: ") + (p ? "klaar, spel niet gestart" : "mislukt"));
         return p ? 0 : 1;
     }
-    bool ok = loader->Prepare(ctx) && loader->Launch(ctx);
+    bool ok = loader->Prepare(ctx);
+    if (managedIw4x) iw4x::RefreshManifestEntry(myGames, "iw4x.dll");  // Discord-omzetting telt niet als wijziging
+    ok = ok && loader->Launch(ctx);
     if (ok && ctx.pid && !ctx.pidReported) std::printf("pid=%lu\n", ctx.pid);
-    AppendLog(ctx.logFile, ok ? "Klaar" : "Mislukt");
-    return ok ? 0 : 1;
+    if (!ok) return Fail(ctx, 1, L"Het spel kon niet gestart worden.");
+    AppendLog(ctx.logFile, "Klaar");
+    return 0;
 }

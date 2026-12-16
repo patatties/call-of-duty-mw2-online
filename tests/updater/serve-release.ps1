@@ -24,6 +24,9 @@ while ($l.IsListening) {
     } elseif ($path -like '/dl/*') {
         $f = Join-Path (Join-Path $Root 'assets') ([IO.Path]::GetFileName($path))
         if (Test-Path $f) { $bytes = [IO.File]::ReadAllBytes($f) } else { $status = 404; $bytes = [byte[]]@() }
+    } elseif ($path -match '^/iw4x/(iw4x-client|iw4x-rawfiles)/releases/download/([\w.+-]+)/([\w.+-]+)$') {   # gepinde IW4x-assets: iw4x\<naam>
+        $f = Join-Path (Join-Path $Root "iw4x") $Matches[3]
+        if (Test-Path $f) { $bytes = [IO.File]::ReadAllBytes($f) } else { $status = 404; $bytes = [byte[]]@() }
     } else { $status = 404; $bytes = [byte[]]@() }
     try {
         $c.Response.StatusCode = $status

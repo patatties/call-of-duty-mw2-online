@@ -27,6 +27,7 @@ $out = Join-Path $Dist 'launcher'
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item (Join-Path $BuildDir 'src\launcher\mw2-launcher.exe') $out -Force
 Copy-Item (Join-Path $BuildDir 'src\moddll\mw2mod.dll') $out -Force
+Copy-Item (Join-Path $Root 'iw4x-pin.txt') $Dist -Force   # de launcher leest de pin uit de map boven launcher\
 Write-Host "Klaar: $out"
 
 # twofly.json: "version" volgt het projectversienummer uit CMakeLists.txt (semver zonder -dev+hash).
