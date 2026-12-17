@@ -2,7 +2,7 @@
   "id": "call-of-duty-mw2",
   "title": "Call of Duty: Modern Warfare 2",
   "type": "mod",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "requires_vanilla": {
     "files": ["iw4mp.exe"],
     "sha256": { "iw4mp.exe": "926F8A47959F2B24420898D07F599883E0866050D42D5289F94EEF546A4A3492" }
@@ -10,5 +10,10 @@
   "entry": "launcher/mw2-launcher.exe",
   "update": { "provider": "github-releases", "repo": "patatties/call-of-duty-mw2-online" },
   "save_dir": "%DOCUMENTS%\\My Games\\Call of Duty Modern Warfare 2",
-  "multiplayer": { "lan": true, "steam": true, "steam_app_id": 10190 }
+  "multiplayer": {
+    "lan": true,
+    "steam": false,
+    "steam_app_id": 10190,
+    "note": "IW4x route (default): own master server, no Steam client and no Steam lobbies needed. Steam app 10190 is only used for the game files and by --official (original iw4mp.exe, VAC-secured, requires a running Steam client)."
+  }
 }

@@ -34,6 +34,8 @@ std::vector<std::string> Drain();
 int MuteOwnSessions();
 // Zoekt een zichtbaar of verborgen top-level venster van dit proces (titel terug, of leeg).
 std::wstring FindOwnTopWindow();
+// IW4x-route: zet het mod-versielabel in de UI-versiestring van iw4x.exe (rechtsonder in het hoofdmenu).
+bool SetMenuVersionLabel(const std::string& label, std::string* detail);
 void Uninstall();
 
 }  // namespace mw2::ingame

@@ -1,7 +1,7 @@
 # Call of Duty: Modern Warfare 2 (2009) – mod, alleen multiplayer
 
 Moderniseringslaag voor de Steam-versie van MW2 multiplayer (AppID 10190, `iw4mp.exe`), gekoppeld aan de launcher TwoFly.
-Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.3.1** (VFS-laag in `mw2mod.dll`, repack zonder uitpakken, updater; IW4x-route heeft geen Steam-client of login nodig).
+Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.3.2** (VFS-laag in `mw2mod.dll`, repack zonder uitpakken, updater; IW4x-route heeft geen Steam-client of login nodig; mod-versie rechtsonder in het IW4x-hoofdmenu).
 
 **Er staan geen gamebestanden in deze repo** (geen `.iwd`, `.ff`, exe's of DLL's van de game). De game moet je zelf bezitten.
 
@@ -77,7 +77,11 @@ Installeren door de launcher: alle bestanden uit de zip komen in de mod-root (de
 
 ### Versie
 
-`mw2-launcher --version` toont `mw2-launcher vX.Y.Z` (releasebuild) of `vX.Y.Z-dev+<hash>` (anders), en de eerste regel van elke run in `logs\launcher.log` is dezelfde versieregel. De exe heeft numerieke FileVersion (`X.Y.Z.0`) en ProductVersion met `+hash`. `build.ps1` houdt `twofly.json` ("version") gelijk aan de projectversie in `CMakeLists.txt`. De versie staat nergens in het spel zelf (MP is VAC-beschermd): niets wordt in `iw4mp.exe` geinjecteerd of gepatcht.
+`mw2-launcher --version` toont `mw2-launcher vX.Y.Z` (releasebuild) of `vX.Y.Z-dev+<hash>` (anders), en de eerste regel van elke run in `logs\launcher.log` is dezelfde versieregel. De exe heeft numerieke FileVersion (`X.Y.Z.0`) en ProductVersion met `+hash`. `build.ps1` houdt `twofly.json` ("version") gelijk aan de projectversie in `CMakeLists.txt`.
+
+**IW4x-route (sinds v0.3.2):** rechtsonder in het IW4x-hoofdmenu staat naast de IW4x-versie het mod-versienummer, bv. `IW4x r5550 | mod v0.3.2` (bij development builds met `-dev+<hash>`). `mw2mod.dll` zet daarvoor de UI-versiestring van `iw4x.exe` (r5550, offset `0x26F26E`, die IW4x zelf al naar "IW4x r5550" wijst) naar de eigen string; de IW4x-versie wordt niet aangemaakt of vervangen, en er wordt niets in het spelgeheugen of in `iw4mp.exe` gepatcht. Het resultaat staat in `logs\mw2mod.log` (`hoofdmenu-versielabel: ...`). Meldt `mod-part/iw4x-pin.txt` een andere IW4x-versie dan r5550, dan wordt niet gepatcht en logt de DLL dat.
+
+De officiële `iw4mp.exe` (`--official`, VAC) blijft onaangeraakt: daar staat de versie nergens in het spel (besluit van Peter, `work\notes\uitzondering-versielabel.md`), alleen in de stub, het log, de VERSIONINFO en `twofly.json`.
 
 ### Updater testen
 

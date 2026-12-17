@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Tests voor de gedeelde updater (mod-launcher en repack-stub) tegen een nep-GitHub op 127.0.0.1.
 .DESCRIPTION
@@ -359,6 +359,8 @@ function Test-Repack {
         Start-Process $c.Exe -ArgumentList '--version' -Wait -RedirectStandardOutput $o -WindowStyle Hidden
         $v = Get-Content $o -Raw
         Check ($v -match '(?m)^repack-stub v\d+\.\d+\.\d+(-dev\+[0-9a-f]+)?$' -and $v -match '(?m)^mod-deel v\d+\.\d+\.\d+$') "--version: $(($v -split "`r?`n")[0..1] -join ' / ')"
+        $curStub = if ($v -match '(?m)repack-stub v(\d+\.\d+\.\d+)') { $Matches[1] } else { '?' }
+        $curMod = if ($v -match '(?m)mod-deel v(\d+\.\d+\.\d+)') { $Matches[1] } else { '?' }
         $vi = (Get-Item $c.Exe).VersionInfo
         Check ($vi.FileVersion -match '^\d+\.\d+\.\d+\.0$' -and $vi.ProductVersion -match '^\d+\.\d+\.\d+(-dev\+[0-9a-f]+)?$') "VERSIONINFO: FileVersion $($vi.FileVersion), ProductVersion $($vi.ProductVersion)"
         $tf = Get-Content -Raw (Join-Path $Repack 'twofly.json') | ConvertFrom-Json
@@ -376,10 +378,10 @@ function Test-Repack {
         Check (Has $r 'release v0\.4\.0 gevonden') 'A: release gevonden'
         Check (Has $r 'mw2mod-0\.4\.0\.zip gedownload, SHA-256 OK') 'A: zip gedownload, SHA-256 OK'
         Check (Has $r 'nieuw mod-deel 0\.4\.0 gebouwd \(4 bestanden') 'A: mod-deel uit zip gebouwd (4 bestanden)'
-        Check (Has $r 'exe bijgewerkt \(mod 0\.2\.0 -> 0\.4\.0\)') 'A: exe in-place bijgewerkt'
+        Check (Has $r "exe bijgewerkt \(mod $curMod -> 0\.4\.0\)") 'A: exe in-place bijgewerkt'
         Check (Has $r 'opnieuw gestart als bijgewerkte exe') 'A: herstart'
         Check (Has $r 'herstart na een update, geen nieuwe controle') 'A: herstarte exe controleert niet opnieuw'
-        Check (Has $r 'dry-run: mod 0\.4\.0, stub 0\.2\.0, mod-deel met 4 bestand') 'A: dry-run toont mod 0.4.0 met 4 bestanden'
+        Check (Has $r "dry-run: mod 0\.4\.0, stub $curStub, mod-deel met 4 bestand") 'A: dry-run toont mod 0.4.0 met 4 bestanden'
         Check ((Hash $c.Exe) -ne $h) 'A: exe is veranderd'
         Check ((Hash "$($c.Exe).old") -eq $h) 'A: .old is de oude exe'
         Check (-not (Test-Path "$($c.Exe).new")) 'A: geen .new achtergebleven'
@@ -402,12 +404,12 @@ function Test-Repack {
         $h = Hash $c.Exe
         $r = Run-Stub $c $s.Api
         Check ($r.Exit -eq 0 -and (Has $r 'klopt niet') -and (Hash $c.Exe) -eq $h) 'B: foute checksum: exe onveranderd, start gewoon'
-        Check (-not (Test-Path "$($c.Exe).old") -and -not (Test-Path "$($c.Exe).new") -and (Has $r 'dry-run: mod 0\.2\.0')) 'B: geen .old/.new, mod blijft 0.2.0'
+        Check (-not (Test-Path "$($c.Exe).old") -and -not (Test-Path "$($c.Exe).new") -and (Has $r "dry-run: mod $curMod")) 'B: geen .old/.new, mod blijft huidige versie'
 
         # C. offline / hang
         $c = New-RepackCopy 'R-C'
         $r = Run-Stub $c 'http://127.0.0.1:1'
-        Check ($r.Exit -eq 0 -and (Has $r 'niet bereikbaar') -and (Has $r 'dry-run: mod 0\.2\.0') -and $r.Ms -lt 6000) "C: offline start normaal ($($r.Ms) ms)"
+        Check ($r.Exit -eq 0 -and (Has $r 'niet bereikbaar') -and (Has $r "dry-run: mod $curMod") -and $r.Ms -lt 6000) "C: offline start normaal ($($r.Ms) ms)"
         Set-ApiStatus $s 'hang'
         $r = Run-Stub $c $s.Api
         Check ($r.Exit -eq 0 -and (Has $r 'niet bereikbaar') -and $r.Ms -lt 7000) "C2: hangende server: timeout 3 s ($($r.Ms) ms)"
@@ -418,7 +420,7 @@ function Test-Repack {
             $c = New-RepackCopy "R-D$($t[0])"
             Set-ApiStatus $s $t[0]
             $r = Run-Stub $c $s.Api
-            Check ($r.Exit -eq 0 -and (Has $r $t[1]) -and (Has $r 'dry-run: mod 0\.2\.0')) "D: HTTP $($t[0]) afgehandeld"
+            Check ($r.Exit -eq 0 -and (Has $r $t[1]) -and (Has $r "dry-run: mod $curMod")) "D: HTTP $($t[0]) afgehandeld"
         }
 
         # E. --no-update en uitstellen
@@ -437,7 +439,7 @@ function Test-Repack {
         $c = New-RepackCopy 'R-F'
         New-Release $s '0.4.0' (RepackZip '0.4.0') $newStub '0.4.1'
         $r = Run-Stub $c $s.Api
-        Check ($r.Exit -eq 0 -and (Has $r 'exe bijgewerkt \(mod 0\.2\.0 -> 0\.4\.0, stub 0\.2\.0 -> 0\.4\.1\)')) 'F: mod en stub in een keer bijgewerkt'
+        Check ($r.Exit -eq 0 -and (Has $r "exe bijgewerkt \(mod $curMod -> 0\.4\.0, stub $curStub -> 0\.4\.1\)")) 'F: mod en stub in een keer bijgewerkt'
         Check ((ExeText $c.Exe).Contains('NEWSTUBMARK-0.4.1')) 'F: nieuwe stub zit in de exe'
         Check (Has $r 'dry-run: mod 0\.4\.0, stub 0\.4\.1, mod-deel met 4') 'F: bijgewerkte exe draait (mod 0.4.0, stub 0.4.1)'
         $r2 = Run-Stub $c $s.Api
@@ -469,7 +471,7 @@ function Test-Repack {
             Check ((Hash $c.Exe) -eq $h -and -not (Test-Path "$($c.Exe).old")) 'J: exe onveranderd'
             Check (Has $r 'opgeslagen in de cache') 'J: mod-deel naar de cache geschreven'
             Check ((Test-Path (Join-Path $c.My 'cache\modpart\mod.pak')) -and (Test-Path (Join-Path $c.My 'cache\modpart\modpart.meta'))) 'J: cache\modpart\mod.pak + meta bestaan'
-            Check (Has $r 'dry-run: mod 0\.4\.0, stub 0\.2\.0, mod-deel met 4') 'J: meteen met het nieuwe mod-deel gestart'
+            Check (Has $r "dry-run: mod 0\.4\.0, stub $curStub, mod-deel met 4") 'J: meteen met het nieuwe mod-deel gestart'
             $r2 = Run-Stub $c $s.Api
             Check ((Has $r2 'geladen uit de cache') -and (Has $r2 'is actueel')) 'J2: geladen uit de cache en actueel'
         } finally { Allow-Write $c.Dir }

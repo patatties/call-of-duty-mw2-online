@@ -8,6 +8,7 @@
 #include <audiopolicy.h>
 
 #include <atomic>
+#include <cstring>
 #include <cwctype>
 
 #ifdef MW2_WITH_MINHOOK
@@ -253,6 +254,76 @@ NTSTATUS NTAPI Hk_QueryAttr(POBJECT_ATTRIBUTES oa, PVOID info) {
     return (*Orig)(oa, info);
 }
 
+// ---------------------------------------------------------------- hoofdmenu-versielabel (IW4x-route)
+// IW4x r5550 zet de UI-versie-string van iw4x.exe (offset 0x26F26E, oorspronkelijk "%s.%i") via een
+// LEA naar zijn eigen "IW4x r5550" en toont die rechtsonder in het hoofdmenu. Wij wijzen die LEA naar
+// onze eigen string, zodat daar ook het mod-versienummer staat (AGENTS 5.3). Alleen de IW4x-route;
+// de officiele iw4mp.exe wordt nooit aangeraakt.
+bool SetMenuVersionLabelImpl(const std::string& label, std::string* detail) {
+    HMODULE mainExe = GetModuleHandleW(nullptr);
+    if (!mainExe || !GetModuleHandleW(L"iw4x.dll")) { if (detail) *detail = "geen iw4x.exe/iw4x.dll"; return false; }
+    const uintptr_t kLeaOff = 0x26F26E;
+    uint8_t* ins = reinterpret_cast<uint8_t*>(mainExe) + kLeaOff;
+    bool readable = false;
+    {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(ins, &mbi, sizeof mbi) && mbi.State == MEM_COMMIT &&
+            (mbi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
+            readable = true;
+    }
+    if (!readable || ins[0] != 0x48 || ins[1] != 0x8D || ins[2] != 0x0D) {
+        if (detail) *detail = "onbekende code op 0x26F26E (andere IW4x-build?); niet gepatcht";
+        return false;
+    }
+    int32_t disp = 0;
+    std::memcpy(&disp, ins + 3, 4);
+    const uintptr_t curTarget = (uintptr_t)(ins + 7) + (intptr_t)disp;
+    char cur[48] = {};
+    {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery((void*)curTarget, &mbi, sizeof mbi) && mbi.State == MEM_COMMIT &&
+            (mbi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) {
+            std::memcpy(cur, (const void*)curTarget, sizeof cur - 1);
+            cur[sizeof cur - 1] = 0;
+        }
+    }
+    if (std::strcmp(cur, "%s.%i") == 0) {  // IW4x' Branding heeft de string nog niet gezet; later opnieuw
+        if (detail) *detail = "IW4x heeft de UI-versiestring nog niet gezet";
+        return false;
+    }
+    if (std::strncmp(cur, "IW4x ", 5) != 0) {
+        if (detail) *detail = std::string("onbekende UI-versiestring '") + cur + "'; niet gepatcht";
+        return false;
+    }
+    // Eigen buffer binnen 32-bit bereik van de instructie (anders past de RIP-relatieve disp niet).
+    void* mem = nullptr;
+    const uintptr_t up = (curTarget + 0x10000) & ~(uintptr_t)0xFFFF;
+    const uintptr_t down = (curTarget - 0x10000) & ~(uintptr_t)0xFFFF;
+    for (int i = 0; i < 30000 && !mem; ++i) {
+        const uintptr_t cand[2] = { up + (uintptr_t)i * 0x10000, down - (uintptr_t)i * 0x10000 };
+        for (uintptr_t c : cand) {
+            if (c < 0x10000 || c > 0x7FFFFFFFFFFFULL) continue;
+            const int64_t d = (int64_t)c - (int64_t)(uintptr_t)(ins + 7);
+            if (d <= -0x7FFF0000LL || d >= 0x7FFF0000LL) continue;
+            void* p = VirtualAlloc((void*)c, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+            if (p) { mem = p; break; }
+        }
+    }
+    if (!mem) { if (detail) *detail = "geen vrije ruimte binnen 2 GB gevonden"; return false; }
+    if (label.size() > 200) { if (detail) *detail = "label te lang"; VirtualFree(mem, 0, MEM_RELEASE); return false; }
+    std::memcpy(mem, label.c_str(), label.size() + 1);
+    const int32_t newDisp = (int32_t)((intptr_t)mem - (intptr_t)(ins + 7));
+    DWORD oldProt = 0;
+    if (!VirtualProtect(ins + 3, 4, PAGE_EXECUTE_READWRITE, &oldProt)) {
+        if (detail) *detail = "VirtualProtect mislukt"; VirtualFree(mem, 0, MEM_RELEASE); return false;
+    }
+    std::memcpy(ins + 3, &newDisp, 4);
+    VirtualProtect(ins + 3, 4, oldProt, &oldProt);
+    FlushInstructionCache(GetCurrentProcess(), ins, 7);
+    if (detail) *detail = std::string("hoofdmenu toont '") + label + "' (was '" + cur + "')";
+    return true;
+}
+
 // ---------------------------------------------------------------- netwerk (testmodus)
 bool IsLoopback(const sockaddr* a, int len) {
     if (!a) return true;  // verbonden socket zonder adres: laat de eerdere connect-beslissing gelden
@@ -420,6 +491,8 @@ void AddGuardPrefix(std::wstring p) {
 }
 
 }  // namespace
+
+bool SetMenuVersionLabel(const std::string& label, std::string* detail) { return SetMenuVersionLabelImpl(label, detail); }
 
 const Status& Install() {
     g_status.inGame = GetModuleHandleW(L"iw4x.dll") != nullptr;

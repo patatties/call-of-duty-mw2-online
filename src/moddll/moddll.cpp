@@ -62,6 +62,9 @@ static DWORD WINAPI WorkerThread(LPVOID) {
     int mutedTotal = 0;
     ULONGLONG lastVfs = start;
     bool vfsIwLogged = false;
+    bool menuLabelDone = false, menuLabelFailed = false;
+    // Versielabel in het IW4x-hoofdmenu (rechtsonder, waar IW4x zijn eigen "IW4x r5550" toont, na de zone-conversie).
+    const std::string menuLabel = std::string("IW4x r5550 | mod v") + MW2_VERSION_FULL;
     for (;;) {
         if (VfsActive()) {
             if (!vfsIwLogged && GetModuleHandleW(L"iw4x.dll")) {
@@ -92,8 +95,20 @@ static DWORD WINAPI WorkerThread(LPVOID) {
                 AppendLog(g_logFile, "uitgestelde init: geen spelvenster na 180 s, mod-init overgeslagen");
             }
         }
+        if (ready && !menuLabelDone && !menuLabelFailed) {
+            std::string d;
+            if (ingame::SetMenuVersionLabel(menuLabel, &d)) {
+                AppendLog(g_logFile, "hoofdmenu-versielabel: gezet: " + d);
+                menuLabelDone = true;
+                FlushQueue();
+            } else if (GetTickCount64() - start > 90000) {
+                AppendLog(g_logFile, "hoofdmenu-versielabel: NIET gezet: " + d);
+                menuLabelFailed = true;
+                FlushQueue();
+            }
+        }
         FlushQueue();
-        Sleep(ready ? 1000 : 250);
+        Sleep(ready ? 250 : 250);
     }
 }
 
