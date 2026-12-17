@@ -319,9 +319,20 @@ bool UnderRoot(const wchar_t* path, int* pack, std::wstring& relLower, bool* isD
         const Entry* e = nullptr;
         bool isF = FindEntryIn(r.pack, rel, &e);
         bool isD = g_packs[r.pack].dirs.count(rel) != 0;
+        int pk = r.pack;
+        // In de repack staan de vanilla-bestanden (game\) en de IW4x-bestanden (iw4x\) in twee bomen
+        // onder dezelfde tijdelijke map. IW4x zoekt sommige bestanden met een pad relatief aan zijn
+        // eigen map (fs_basepath), bv. zone\english\mp_*.ff in FastFiles::Exists() bij het joinen van
+        // een server; die staan in het vanilla-deel. Zit het niet in het deel van deze wortel, kijk
+        // dan in het andere deel (mod-bestanden blijven zo vóór vanilla gaan).
+        if (!isF && !isD) {
+            const int other = r.pack == 0 ? 1 : 0;
+            if (FindEntryIn(other, rel, &e)) { isF = true; pk = other; }
+            else if (g_packs[other].dirs.count(rel)) { isD = true; pk = other; }
+        }
         if (isDir) *isDir = isD;
         if (isFile) *isFile = isF;
-        if (pack) *pack = r.pack;
+        if (pack) *pack = pk;
         relLower = rel;
         return true;
     }

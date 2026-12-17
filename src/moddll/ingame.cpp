@@ -478,6 +478,47 @@ BOOL WINAPI Hk_SetWindowPos(HWND h, HWND after, int x, int y, int cx, int cy, UI
     return o_SetWindowPos(h, after == HWND_TOPMOST ? HWND_NOTOPMOST : after, x, y, cx, cy, f | SWP_NOACTIVATE);
 }
 
+// ---------------------------------------------------------------- vanilla-fallback voor relatieve paden (mod-route)
+// IW4x zoekt sommige bestanden met een pad relatief aan zijn eigen map (fs_basepath = de IW4x-map, de
+// cwd), terwijl ze in de vanilla-map (BASE_INSTALL, de Steam-map) staan: FastFiles::Exists() doet
+// GetFileAttributesA("zone\\english\\mp_<map>.ff") en IW4x gebruikt dat o.a. bij het joinen van een
+// server. In de mod-route (TwoFly: vanilla + mod, geen VFS) bestaat dat relatieve pad niet; zoek het
+// dan in de vanilla-map. De VFS-route (repack) regelt dit zelf in de VFS (andere deel).
+std::wstring g_vanillaDir;
+std::wstring WidenA(const char* s) {
+    if (!s) return L"";
+    int n = MultiByteToWideChar(CP_ACP, 0, s, -1, nullptr, 0);
+    if (n <= 0) return L"";
+    std::wstring w((size_t)n, L'\0');
+    MultiByteToWideChar(CP_ACP, 0, s, -1, w.data(), n);
+    w.pop_back();
+    return w;
+}
+using GetFileAttributesA_t = DWORD(WINAPI*)(LPCSTR);
+using GetFileAttributesW_t = DWORD(WINAPI*)(LPCWSTR);
+GetFileAttributesA_t o_GetFileAttributesA;
+GetFileAttributesW_t o_GetFileAttributesW;
+
+bool IsRelativePath(const wchar_t* p) {
+    if (!p || !*p) return false;
+    if (p[0] == L'\\' || p[0] == L'/' || p[0] == L'?') return false;
+    if (p[1] == L':') return false;
+    return true;
+}
+DWORD WINAPI Hk_GetFileAttributesA(LPCSTR name) {
+    DWORD r = o_GetFileAttributesA(name);
+    if (g_detaching || r != INVALID_FILE_ATTRIBUTES || !name) return r;
+    std::wstring w = WidenA(name);
+    if (!IsRelativePath(w.c_str()) || g_vanillaDir.empty()) return r;
+    return o_GetFileAttributesW((g_vanillaDir + L"\\" + w).c_str());
+}
+DWORD WINAPI Hk_GetFileAttributesW(LPCWSTR name) {
+    DWORD r = o_GetFileAttributesW(name);
+    if (g_detaching || r != INVALID_FILE_ATTRIBUTES || !name) return r;
+    if (!IsRelativePath(name) || g_vanillaDir.empty()) return r;
+    return o_GetFileAttributesW((g_vanillaDir + L"\\" + name).c_str());
+}
+
 // ---------------------------------------------------------------- hook-hulp
 #ifdef MW2_WITH_MINHOOK
 bool g_mhInit = false;
@@ -540,6 +581,10 @@ const Status& Install() {
     if (!g_mhInit) { Queue("[hooks] MH_Initialize mislukt"); return g_status; }
 
     if (!g_guardPrefixes.empty() && !vfsOn) {
+        g_vanillaDir = g_status.guardedDir;
+        // Relatieve paden die IW4x in zijn eigen map zoekt maar in de vanilla-map staan (joinen: zie boven).
+        Hook(L"kernel32.dll", "GetFileAttributesA", &Hk_GetFileAttributesA, &o_GetFileAttributesA);
+        Hook(L"kernel32.dll", "GetFileAttributesW", &Hk_GetFileAttributesW, &o_GetFileAttributesW);
         g_status.guardActive = Hook(L"ntdll.dll", "NtCreateFile", &Hk_NtCreateFile, &o_NtCreateFile) &&
                                Hook(L"ntdll.dll", "NtOpenFile", &Hk_NtOpenFile, &o_NtOpenFile) &&
                                Hook(L"ntdll.dll", "NtQueryAttributesFile", &Hk_QueryAttr<&o_NtQueryAttributesFile>,
