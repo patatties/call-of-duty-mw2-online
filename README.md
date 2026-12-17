@@ -1,10 +1,12 @@
 # Call of Duty: Modern Warfare 2 (2009) – mod, alleen multiplayer
 
 Moderniseringslaag voor de Steam-versie van MW2 multiplayer (AppID 10190, `iw4mp.exe`), gekoppeld aan de launcher TwoFly.
-Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.3.5** (VFS-laag in `mw2mod.dll`, repack zonder uitpakken, updater; IW4x-route heeft geen Steam-client of login nodig; vooraf geconverteerde IW4x-fastfiles in de `.iw4x.bin` zodat de zone-conversie bij de start vervalt; spelersprofiel/`iw4x.stat` en `players\` blijven bewaard in `Documenten\My Games\...\saves\iw4x\players`; mod-versie rechtsonder in het IW4x-hoofdmenu; schone afsluiting: bij `DLL_PROCESS_DETACH` stoppen de VFS- en testhooks met bedienen zodat het spel met exitcode 0 afsluit).
+Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.3.6** (VFS-laag in `mw2mod.dll`, repack zonder uitpakken, updater; IW4x-route heeft geen Steam-client of login nodig; vooraf geconverteerde IW4x-fastfiles in de `.iw4x.bin` zodat de zone-conversie bij de start vervalt; spelersprofiel/`iw4x.stat` en `players\` blijven bewaard in `Documenten\My Games\...\saves\iw4x\players`; mod-versie rechtsonder in het IW4x-hoofdmenu; schone afsluiting: bij `DLL_PROCESS_DETACH` stoppen de VFS- en testhooks met bedienen zodat het spel met exitcode 0 afsluit).
 
-**Joinen van een server (v0.3.5):** IW4x controleert vóór het joinen of het fastfile van de kaart bestaat met `GetFileAttributesA("zone\english\mp_<map>.ff")`, een pad relatief aan zijn eigen map (`fs_basepath`). In de repack staan de vanilla-kaarten in het vanilla-deel van de VFS en in de mod-route in de Steam-map (`BASE_INSTALL`), niet in de IW4x-map; daardoor faalde die controle en viel de client terug naar het hoofdmenu. De VFS zoekt zo'n pad nu ook in het andere deel, en in de mod-route vangt `mw2mod.dll` (`GetFileAttributesA/W`-hook) het op met `BASE_INSTALL`.
-
+**Joinen van een server (v0.3.5):** IW4x controleert vóór het joinen of het fastfile van de kaart bestaat met `GetFileAttributesA("zone\english\mp_<map>.ff")`, een pad relatief aan zijn eigen map (`fs_basepath`). In de repack staan de vanilla-kaarten in het vanilla-deel van de VFS en in de mod-route in de Steam-map (`BASE_INSTALL`), niet in de IW4x-map; daardoor faalde die controle en viel de client terug naar het hoofdmenu. De VFS zoekt zo'n pad nu ook in het andere deel, en in de mod-route vangt `mw2mod.dll` (`GetFileAttributesA/W`-hook) het op met `BASE_INSTALL`.
+
+
+
 **Er staan geen gamebestanden in deze repo** (geen `.iwd`, `.ff`, exe's of DLL's van de game). De game moet je zelf bezitten.
 
 ## Onderdelen
