@@ -1,7 +1,7 @@
 # Call of Duty: Modern Warfare 2 (2009) – mod, alleen multiplayer
 
 Moderniseringslaag voor de Steam-versie van MW2 multiplayer (AppID 10190, `iw4mp.exe`), gekoppeld aan de launcher TwoFly.
-Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.2.0** (IW4x-launcher zonder injectie, updater).
+Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.3.0** (VFS-laag in `mw2mod.dll`, repack zonder uitpakken, updater).
 
 **Er staan geen gamebestanden in deze repo** (geen `.iwd`, `.ff`, exe's of DLL's van de game). De game moet je zelf bezitten.
 
@@ -12,6 +12,7 @@ Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status:
   - `placeholder`: logt alleen wat er zou gebeuren (smoke-test zonder game).
 - `src/moddll/`: `mw2mod.dll`. `DllMain` leest alleen de omgeving en zet hooks (MinHook); de rest draait in een thread die `mw2mod <versie> geladen` naar `logs\mw2mod.log` schrijft en wacht tot IW4x klaar is (eerste venster van het proces) voordat de mod-init draait.
   - **Vanilla-bewaking** (`ingame.cpp`, altijd aan als `BASE_INSTALL` gezet is): `NtCreateFile`/`NtOpenFile`/`NtQuery(Full)AttributesFile` gehookt. Niets onder de Steam-map wordt geschreven: schrijfpogingen gaan naar My Games (`userraw\logs` → `logs\iw4x`, `players` → `saves\players`, de rest → `cache\homepath`), zonder `MW2MOD_HOME` worden ze geweigerd.
+  - **VFS voor de repack** (`vfs.cpp`, `vfshooks.cpp`): met `MW2MOD_VFS_EXE` (gezet door de repack-stub) leest `mw2mod.dll` de vanilla- en IW4x-bestanden rechtstreeks uit de repack-`.exe`/`.bins` (ruwe opslag, elk bestand in één deel), via IAT-hooks op `iw4x.exe` en `iw4x.dll`: `CreateFileA/W`, `ReadFile`, `ReadFileEx`, `SetFilePointer(Ex)`, `GetFileSize(Ex)`, `GetFileInformationByHandle`, `CloseHandle`, `CreateFileMappingA/W`, `MapViewOfFile(Ex)`, `UnmapViewOfFile`, `GetFileAttributesA/W/ExA/ExW`, `FindFirstFileA/W/ExW`, `FindNextFileA/W`, `FindClose`, `CreateDirectoryA/W`, `CopyFileW`, `MoveFileExW`. Mod-bestanden uit het mod-deel gaan vóór vanilla; reads worden uit de `.bins` bediend, writes gaan naar de tijdelijke loader-map. Ook de `Unlinker.exe`-kindprocessen van IW4x krijgen de DLL (via een `CreateProcessA/W`-hook in `iw4x.dll`), zodat de zone-conversie de virtuele `iw4x\*.iwd` kan lezen. Zonder VFS (TwoFly-modpad) werkt alles vanaf de echte vanilla-map.
   - **Testmodus**: geen invoer pakken (`ClipCursor`, `RegisterRawInputDevices`, `SetForegroundWindow`, `SetCursorPos` genegeerd; `ShowWindow` geminimaliseerd zonder activeren), geen netwerk behalve loopback (`connect`/`sendto`/DNS geblokkeerd; `MW2MOD_ALLOW_NETWORK=1` zet dat uit) en geluid gedempt via de Windows-audiosessie van het eigen proces.
 - `tests/`: `smoke.ps1` plus een minimale testhost (`testhost.cpp`) om de DLL zonder game te laden.
 - `twofly.json`: manifest voor TwoFly.
@@ -37,6 +38,10 @@ Opties van de launcher: `--test --windowed --mute --no-input-capture --no-update
 Met `--test`/`--windowed` krijgt het spel `+set r_displayMode 2 +set r_fullscreen 0 +set r_mode 1280x720 ...` en `-nointro`. IW4x haalt alle aanhalingstekens uit de opdrachtregel, dus spelargumenten mogen geen spaties bevatten; paden gaan via de omgeving.
 De launcher schrijft de flags naar `config\testmode.cfg`; de DLL leest die, of de omgevingsvariabele `MW2MOD_FLAGS` (bv. `test;windowed;mute`), die voorrang heeft.
 Voor geautomatiseerde tests overschrijft `MW2_MYGAMES_DIR` de My Games-map, zodat tests niet in je echte Documenten schrijven.
+
+## Repack v0.3.0 (VFS, geen uitpakken)
+
+De repack-stub pakt alleen nog de loader-subset uit (`iw4mp.exe`, statische DLL's, IW4x-rootbestanden + `zone\` + `miles\`, mod-deel: ± 117 MB) naar `%TEMP%\MW2Online`, start `iw4x.exe` suspended, injecteert `mw2mod.dll` (early-bird APC) en geeft `MW2MOD_VFS_EXE`/`MW2MOD_VFS_DLL` mee. De rest (6,5 GB vanilla + 915 MB IW4x-rawfiles) wordt via de VFS uit de `.bins` gelezen. Na afsluiten (ook na een crash bij de volgende start) wordt de temp-map verwijderd. Zie `work\notes\repack-v0.3.md` in de werkmap voor tests en details.
 
 ## Versie
 

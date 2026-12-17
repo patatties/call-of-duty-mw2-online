@@ -2,6 +2,8 @@
 #include "version.h"
 #include "hooks.h"
 #include "ingame.h"
+#include "vfs.h"
+#include "vfshooks.h"
 
 using namespace mw2;
 
@@ -24,6 +26,10 @@ static DWORD WINAPI WorkerThread(LPVOID) {
 
     AppendLog(g_logFile, std::string("mw2mod ") + MW2_VERSION_FULL + " geladen (pid " +
                              std::to_string(GetCurrentProcessId()) + ")");
+    if (VfsActive()) {
+        AppendLog(g_logFile, "vfs: actief; bestands-I/O wordt uit de repack-.exe/.bins bediend");
+        VfsHooksInstallAll();
+    }
 
     std::string src;
     TestFlags flags = LoadTestFlags(myGames, &src);
@@ -54,7 +60,17 @@ static DWORD WINAPI WorkerThread(LPVOID) {
     const ULONGLONG start = GetTickCount64();
     bool ready = false;
     int mutedTotal = 0;
+    ULONGLONG lastVfs = start;
+    bool vfsIwLogged = false;
     for (;;) {
+        if (VfsActive()) {
+            if (!vfsIwLogged && GetModuleHandleW(L"iw4x.dll")) {
+                VfsHooksInstallAll();
+                vfsIwLogged = true;
+                AppendLog(g_logFile, "vfs: IAT-hooks ook op iw4x.dll");
+            }
+            if (GetTickCount64() - lastVfs > 10000) { lastVfs = GetTickCount64(); VfsLogStats(); }
+        }
         if (mute) {
             int m = ingame::MuteOwnSessions();
             if (m > 0) {
@@ -81,11 +97,26 @@ static DWORD WINAPI WorkerThread(LPVOID) {
     }
 }
 
+static std::wstring EnvStr(const wchar_t* name) {
+    wchar_t b[4096];
+    DWORD n = GetEnvironmentVariableW(name, b, 4096);
+    return (n > 0 && n < 4096) ? std::wstring(b, n) : std::wstring();
+}
+
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(module);
-        // Vroeg en klein: env lezen en proceswijde hooks (bewaking/testmodus) zetten,
-        // zodat ze er staan vóór IW4x' Loader::Initialize. Geen bestands-I/O hier.
+        // Vroeg: logpad, VFS uit de repack-exe/.bins en de IAT-hooks, zodat ze er staan vóór
+        // IW4x' Loader::Initialize bestands-I/O doet.
+        {
+            fs::path mg = MyGamesDir();
+            if (!mg.empty() && EnsureMyGamesLayout(mg)) g_logFile = mg / L"logs" / L"mw2mod.log";
+        }
+        std::wstring vfsExe = EnvStr(L"MW2MOD_VFS_EXE");
+        if (!vfsExe.empty()) {
+            std::wstring base = EnvStr(L"BASE_INSTALL"), iw = EnvStr(L"IW4x_INSTALL");
+            if (VfsInit(vfsExe, base, iw)) VfsHooksInstallAll();
+        }
         g_status = ingame::Install();
         HANDLE h = CreateThread(nullptr, 0, WorkerThread, nullptr, 0, nullptr);
         if (h) CloseHandle(h);

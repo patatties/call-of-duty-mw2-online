@@ -1,5 +1,5 @@
 configure_file(moddll.rc.in ${CMAKE_CURRENT_BINARY_DIR}/moddll.rc @ONLY)
-set(MODDLL_SRC moddll.cpp hooks.cpp hooks.h ingame.cpp ingame.h ${CMAKE_CURRENT_BINARY_DIR}/moddll.rc)
+set(MODDLL_SRC moddll.cpp hooks.cpp hooks.h ingame.cpp ingame.h vfs.cpp vfs.h vfshooks.cpp vfshooks.h ${CMAKE_CURRENT_BINARY_DIR}/moddll.rc)
 
 if(MW2_WITH_MINHOOK)
   set(MH ${CMAKE_SOURCE_DIR}/third_party/minhook)

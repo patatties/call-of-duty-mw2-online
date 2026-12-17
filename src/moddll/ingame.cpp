@@ -378,7 +378,9 @@ BOOL WINAPI Hk_SetCursorPos(int, int) { InputDenied("SetCursorPos"); return TRUE
 BOOL WINAPI Hk_ShowWindow(HWND h, int cmd) {
     switch (cmd) {
         case SW_SHOW: case SW_SHOWNORMAL: case SW_SHOWDEFAULT: case SW_RESTORE: case SW_SHOWMAXIMIZED:
-            cmd = SW_SHOWMINNOACTIVE;  // zichtbaar in de taakbalk, geen focus, niet op de voorgrond
+            // VFS/repack (IW4x): zichtbaar onderaan zonder activeren (zoals v0.2, met screenshot);
+            // officiele route: geminimaliseerd in de taakbalk.
+            wchar_t vb[8]; cmd = GetEnvironmentVariableW(L"MW2MOD_VFS_EXE", vb, 8) > 0 ? SW_SHOWNOACTIVATE : SW_SHOWMINNOACTIVE;
             break;
         default: break;
     }
@@ -425,7 +427,8 @@ const Status& Install() {
     g_status.noNetwork = g_status.flags.test && EnvW(L"MW2MOD_ALLOW_NETWORK").empty();
 
     std::wstring base = EnvW(L"BASE_INSTALL");
-    if (!base.empty()) {
+    const bool vfsOn = !EnvW(L"MW2MOD_VFS_EXE").empty();
+    if (!base.empty() && !vfsOn) {   // bij VFS: de VFS-hooks regelen writes; geen NtCreateFile-omleiding
         wchar_t full[2048];
         DWORD n = GetFullPathNameW(base.c_str(), 2048, full, nullptr);
         std::wstring f = (n > 0 && n < 2048) ? std::wstring(full, n) : base;
@@ -446,7 +449,7 @@ const Status& Install() {
     g_mhInit = (st == MH_OK || st == MH_ERROR_ALREADY_INITIALIZED);
     if (!g_mhInit) { Queue("[hooks] MH_Initialize mislukt"); return g_status; }
 
-    if (!g_guardPrefixes.empty()) {
+    if (!g_guardPrefixes.empty() && !vfsOn) {
         g_status.guardActive = Hook(L"ntdll.dll", "NtCreateFile", &Hk_NtCreateFile, &o_NtCreateFile) &&
                                Hook(L"ntdll.dll", "NtOpenFile", &Hk_NtOpenFile, &o_NtOpenFile) &&
                                Hook(L"ntdll.dll", "NtQueryAttributesFile", &Hk_QueryAttr<&o_NtQueryAttributesFile>,
