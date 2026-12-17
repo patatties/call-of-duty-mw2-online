@@ -1,7 +1,7 @@
 # Call of Duty: Modern Warfare 2 (2009) – mod, alleen multiplayer
 
 Moderniseringslaag voor de Steam-versie van MW2 multiplayer (AppID 10190, `iw4mp.exe`), gekoppeld aan de launcher TwoFly.
-Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.3.0** (VFS-laag in `mw2mod.dll`, repack zonder uitpakken, updater).
+Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.3.1** (VFS-laag in `mw2mod.dll`, repack zonder uitpakken, updater; IW4x-route heeft geen Steam-client of login nodig).
 
 **Er staan geen gamebestanden in deze repo** (geen `.iwd`, `.ff`, exe's of DLL's van de game). De game moet je zelf bezitten.
 
@@ -39,9 +39,11 @@ Met `--test`/`--windowed` krijgt het spel `+set r_displayMode 2 +set r_fullscree
 De launcher schrijft de flags naar `config\testmode.cfg`; de DLL leest die, of de omgevingsvariabele `MW2MOD_FLAGS` (bv. `test;windowed;mute`), die voorrang heeft.
 Voor geautomatiseerde tests overschrijft `MW2_MYGAMES_DIR` de My Games-map, zodat tests niet in je echte Documenten schrijven.
 
-## Repack v0.3.0 (VFS, geen uitpakken)
+## Repack v0.3.1 (VFS, geen uitpakken, geen Steam nodig)
 
 De repack-stub pakt alleen nog de loader-subset uit (`iw4mp.exe`, statische DLL's, IW4x-rootbestanden + `zone\` + `miles\`, mod-deel: ± 117 MB) naar `%TEMP%\MW2Online`, start `iw4x.exe` suspended, injecteert `mw2mod.dll` (early-bird APC) en geeft `MW2MOD_VFS_EXE`/`MW2MOD_VFS_DLL` mee. De rest (6,5 GB vanilla + 915 MB IW4x-rawfiles) wordt via de VFS uit de `.bins` gelezen. Na afsluiten (ook na een crash bij de volgende start) wordt de temp-map verwijderd. Zie `work\notes\repack-v0.3.md` in de werkmap voor tests en details.
+
+**Geen Steam nodig (v0.3.1):** de IW4x-route controleert niet meer of de Steam-client draait of is ingelogd en gebruikt alleen de gamebestanden uit de repack/.bins; alleen `--official` (de originele 32-bit `iw4mp.exe`, VAC/Steam) vereist Steam. Getest met Steam volledig afgesloten: hoofdmenu `IW4x: Multiplayer` bereikt. De losse mod-launcher (`launcher\mw2-launcher.exe`) heeft nog wel een vanilla-map nodig (standaard uit de Steam-installatie), maar ook daar hoeft de Steam-client niet te draaien.
 
 ## Versie
 
