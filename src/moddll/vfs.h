@@ -10,6 +10,9 @@ namespace mw2 {
 
 bool VfsInit(const std::wstring& vfsExe, const std::wstring& vanillaRoot, const std::wstring& iw4xRoot);
 bool VfsActive();
+// Bij DLL_PROCESS_DETACH: stop met bedienen (de statische C++-state van deze DLL wordt daarna opgeruimd;
+// andere DLL's roepen tijdens het afsluiten nog onze hooks aan). Alle Vfs*-functies geven dan meteen false terug.
+void VfsShutdown();
 
 // Hooks-zijde (IAT-hooks in vfshooks.cpp).
 bool VfsTryOpen(const wchar_t* path, DWORD access, DWORD disposition, DWORD flags, HANDLE* out);

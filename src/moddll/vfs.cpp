@@ -6,6 +6,7 @@
 #include "hooks.h"
 #include "../common/common.h"
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
@@ -56,7 +57,7 @@ BOOL(WINAPI* pFindClose)(HANDLE) = nullptr;
 DWORD(WINAPI* pGetLastError)() = nullptr;
 VOID(WINAPI* pSetLastError)(DWORD) = nullptr;
 
-bool g_active = false;
+std::atomic<bool> g_active{false};
 std::wstring g_selfPath;
 Pack g_packs[3];           // 0 = vanilla (.bins), 1 = iw4x (.iw4x.bin), 2 = mod-deel (exe)
 std::vector<Root> g_roots;
@@ -384,7 +385,8 @@ void FindRootForDir(const std::wstring& full, int* pack, std::wstring& rel) {
 
 }  // namespace
 
-bool VfsActive() { return g_active; }
+bool VfsActive() { return g_active.load(std::memory_order_acquire); }
+void VfsShutdown() { g_active.store(false, std::memory_order_release); }
 
 bool VfsInit(const std::wstring& vfsExe, const std::wstring& vanillaRoot, const std::wstring& iw4xRoot) {
     if (vfsExe.empty()) return false;
@@ -465,7 +467,7 @@ bool VfsInit(const std::wstring& vfsExe, const std::wstring& vanillaRoot, const 
     addRoot(vanillaRoot, 0);
     if (haveIw) addRoot(iw4xRoot, 1);
     if (g_roots.empty()) { hooks::Log("vfs: geen wortels"); return false; }
-    g_active = true;
+    g_active.store(true, std::memory_order_release);
     {
         wchar_t b[512];
         swprintf_s(b, L"vfs active: %zu vanilla-bestanden, %zu iw4x-bestanden, %zu delen (vanilla %zu, iw4x %zu)",
@@ -582,11 +584,12 @@ bool VfsGetAttributes(const wchar_t* path, DWORD* attrs, uint64_t* size) {
 }
 
 bool VfsIsHandle(HANDLE h) {
-    if (!g_active) return false;
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     return g_files.count(h) != 0;
 }
 bool VfsRead(HANDLE h, void* buf, DWORD n, DWORD* got) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     auto it = g_files.find(h);
     if (it == g_files.end()) return false;
@@ -600,6 +603,7 @@ bool VfsRead(HANDLE h, void* buf, DWORD n, DWORD* got) {
     return ok;
 }
 bool VfsSeek(HANDLE h, int64_t dist, DWORD method, int64_t* newPos) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     auto it = g_files.find(h);
     if (it == g_files.end()) return false;
@@ -612,6 +616,7 @@ bool VfsSeek(HANDLE h, int64_t dist, DWORD method, int64_t* newPos) {
     return true;
 }
 bool VfsSize(HANDLE h, uint64_t* size) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     auto it = g_files.find(h);
     if (it == g_files.end()) return false;
@@ -619,6 +624,7 @@ bool VfsSize(HANDLE h, uint64_t* size) {
     return true;
 }
 bool VfsInfo(HANDLE h, BY_HANDLE_FILE_INFORMATION* info) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     auto it = g_files.find(h);
     if (it == g_files.end()) return false;
@@ -640,6 +646,7 @@ bool VfsClose(HANDLE h) {
     return false;
 }
 bool VfsCreateMapping(HANDLE hFile, HANDLE* outMap) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     auto it = g_files.find(hFile);
     if (it == g_files.end()) return false;
@@ -650,6 +657,7 @@ bool VfsCreateMapping(HANDLE hFile, HANDLE* outMap) {
     return true;
 }
 bool VfsMapView(HANDLE hMap, uint64_t off, uint64_t bytes, void** outPtr) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     auto it = g_maps.find(hMap);
     if (it == g_maps.end()) return false;
@@ -665,6 +673,7 @@ bool VfsMapView(HANDLE hMap, uint64_t off, uint64_t bytes, void** outPtr) {
     return true;
 }
 bool VfsUnmapView(void* ptr) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     auto it = g_views.find(ptr);
     if (it == g_views.end()) return false;
@@ -743,6 +752,7 @@ bool VfsFindFirst(const wchar_t* pattern, WIN32_FIND_DATAW* out, HANDLE* outHand
     return true;
 }
 bool VfsFindNext(HANDLE h, WIN32_FIND_DATAW* out) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     auto it = g_finds.find(h);
     if (it == g_finds.end()) return false;
@@ -751,6 +761,7 @@ bool VfsFindNext(HANDLE h, WIN32_FIND_DATAW* out) {
     return true;
 }
 bool VfsFindClose(HANDLE h) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     auto it = g_finds.find(h);
     if (it == g_finds.end()) return false;
@@ -759,10 +770,12 @@ bool VfsFindClose(HANDLE h) {
     return true;
 }
 bool VfsIsMapHandle(HANDLE h) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     return g_maps.count(h) != 0;
 }
 bool VfsIsFindHandle(HANDLE h) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     return g_finds.count(h) != 0;
 }

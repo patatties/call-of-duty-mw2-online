@@ -1,7 +1,7 @@
 # Call of Duty: Modern Warfare 2 (2009) – mod, alleen multiplayer
 
 Moderniseringslaag voor de Steam-versie van MW2 multiplayer (AppID 10190, `iw4mp.exe`), gekoppeld aan de launcher TwoFly.
-Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.3.2** (VFS-laag in `mw2mod.dll`, repack zonder uitpakken, updater; IW4x-route heeft geen Steam-client of login nodig; mod-versie rechtsonder in het IW4x-hoofdmenu).
+Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.3.3** (VFS-laag in `mw2mod.dll`, repack zonder uitpakken, updater; IW4x-route heeft geen Steam-client of login nodig; mod-versie rechtsonder in het IW4x-hoofdmenu; schone afsluiting: bij `DLL_PROCESS_DETACH` stoppen de VFS- en testhooks met bedienen zodat het spel met exitcode 0 afsluit).
 
 **Er staan geen gamebestanden in deze repo** (geen `.iwd`, `.ff`, exe's of DLL's van de game). De game moet je zelf bezitten.
 
@@ -42,6 +42,8 @@ Voor geautomatiseerde tests overschrijft `MW2_MYGAMES_DIR` de My Games-map, zoda
 ## Repack v0.3.1 (VFS, geen uitpakken, geen Steam nodig)
 
 De repack-stub pakt alleen nog de loader-subset uit (`iw4mp.exe`, statische DLL's, IW4x-rootbestanden + `zone\` + `miles\`, mod-deel: ± 117 MB) naar `%TEMP%\MW2Online`, start `iw4x.exe` suspended, injecteert `mw2mod.dll` (early-bird APC) en geeft `MW2MOD_VFS_EXE`/`MW2MOD_VFS_DLL` mee. De rest (6,5 GB vanilla + 915 MB IW4x-rawfiles) wordt via de VFS uit de `.bins` gelezen. Na afsluiten (ook na een crash bij de volgende start) wordt de temp-map verwijderd. Zie `work\notes\repack-v0.3.md` in de werkmap voor tests en details.
+
+**Schone afsluiting (v0.3.3):** bij `DLL_PROCESS_DETACH` zet `mw2mod.dll` alle hooks uit (`VfsShutdown` + `BeginDetach`), zodat andere DLL's tijdens het afsluiten van het proces naar de originele functies doorvallen. Voorheen eindigde het spel bij het sluiten van het venster (WM_CLOSE) met een access violation (`0xC0000005`); nu exitcode 0.
 
 **Geen Steam nodig (v0.3.1):** de IW4x-route controleert niet meer of de Steam-client draait of is ingelogd en gebruikt alleen de gamebestanden uit de repack/.bins; alleen `--official` (de originele 32-bit `iw4mp.exe`, VAC/Steam) vereist Steam. Getest met Steam volledig afgesloten: hoofdmenu `IW4x: Multiplayer` bereikt. De losse mod-launcher (`launcher\mw2-launcher.exe`) heeft nog wel een vanilla-map nodig (standaard uit de Steam-installatie), maar ook daar hoeft de Steam-client niet te draaien.
 

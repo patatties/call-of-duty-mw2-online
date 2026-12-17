@@ -37,5 +37,9 @@ std::wstring FindOwnTopWindow();
 // IW4x-route: zet het mod-versielabel in de UI-versiestring van iw4x.exe (rechtsonder in het hoofdmenu).
 bool SetMenuVersionLabel(const std::string& label, std::string* detail);
 void Uninstall();
+// Bij DLL_PROCESS_DETACH: alle hooks meteen naar de originele functie laten doorvallen (de statische
+// C++-state van deze DLL wordt daarna opgeruimd terwijl andere DLL's tijdens het afsluiten nog hooks aanroepen).
+void BeginDetach();
+bool IsDetaching();
 
 }  // namespace mw2::ingame

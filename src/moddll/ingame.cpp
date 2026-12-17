@@ -19,6 +19,7 @@ namespace mw2::ingame {
 namespace {
 
 Status g_status;
+std::atomic<bool> g_detaching{false};
 
 // ---------------------------------------------------------------- berichtenwachtrij
 SRWLOCK g_qLock = SRWLOCK_INIT;
@@ -184,6 +185,7 @@ void LogRedirect(const std::wstring& from, const std::wstring& to) {
 NTSTATUS NTAPI Hk_NtCreateFile(PHANDLE h, ACCESS_MASK access, POBJECT_ATTRIBUTES oa, PIO_STATUS_BLOCK iosb,
                                PLARGE_INTEGER alloc, ULONG attrs, ULONG share, ULONG disp, ULONG opts, PVOID ea,
                                ULONG eaLen) {
+    if (g_detaching) return o_NtCreateFile(h, access, oa, iosb, alloc, attrs, share, disp, opts, ea, eaLen);
     if (t_depth == 0) {
         Reentry r;
         std::wstring p = FullObjectPath(oa), rel;
@@ -222,6 +224,7 @@ NTSTATUS NTAPI Hk_NtCreateFile(PHANDLE h, ACCESS_MASK access, POBJECT_ATTRIBUTES
 
 NTSTATUS NTAPI Hk_NtOpenFile(PHANDLE h, ACCESS_MASK access, POBJECT_ATTRIBUTES oa, PIO_STATUS_BLOCK iosb, ULONG share,
                              ULONG opts) {
+    if (g_detaching) return o_NtOpenFile(h, access, oa, iosb, share, opts);
     if (t_depth == 0) {
         Reentry r;
         std::wstring p = FullObjectPath(oa), rel;
@@ -240,6 +243,7 @@ NTSTATUS NTAPI Hk_NtOpenFile(PHANDLE h, ACCESS_MASK access, POBJECT_ATTRIBUTES o
 
 template <NtQueryAttributesFile_t* Orig>
 NTSTATUS NTAPI Hk_QueryAttr(POBJECT_ATTRIBUTES oa, PVOID info) {
+    if (g_detaching) return (*Orig)(oa, info);
     if (t_depth == 0 && !g_home.empty()) {
         Reentry r;
         std::wstring p = FullObjectPath(oa), rel;
@@ -374,42 +378,51 @@ getaddrinfo_t o_getaddrinfo; GetAddrInfoW_t o_GetAddrInfoW; GetAddrInfoExW_t o_G
 gethostbyname_t o_gethostbyname; WSAIoctl_t o_WSAIoctl;
 
 int WSAAPI Hk_connect(SOCKET s, const sockaddr* a, int l) {
+    if (g_detaching) return o_connect(s, a, l);
     if (!IsLoopback(a, l)) { NetDenied("connect", AddrStr(a)); WSASetLastError(WSAENETUNREACH); return SOCKET_ERROR; }
     return o_connect(s, a, l);
 }
 int WSAAPI Hk_WSAConnect(SOCKET s, const sockaddr* a, int l, LPWSABUF c, LPWSABUF e, LPQOS q, LPQOS g) {
+    if (g_detaching) return o_WSAConnect(s, a, l, c, e, q, g);
     if (!IsLoopback(a, l)) { NetDenied("WSAConnect", AddrStr(a)); WSASetLastError(WSAENETUNREACH); return SOCKET_ERROR; }
     return o_WSAConnect(s, a, l, c, e, q, g);
 }
 int WSAAPI Hk_sendto(SOCKET s, const char* b, int n, int f, const sockaddr* a, int l) {
+    if (g_detaching) return o_sendto(s, b, n, f, a, l);
     if (a && !IsLoopback(a, l)) { NetDenied("sendto", AddrStr(a)); WSASetLastError(WSAENETUNREACH); return SOCKET_ERROR; }
     return o_sendto(s, b, n, f, a, l);
 }
 int WSAAPI Hk_WSASendTo(SOCKET s, LPWSABUF b, DWORD n, LPDWORD sent, DWORD f, const sockaddr* a, int l,
                         LPWSAOVERLAPPED ov, LPWSAOVERLAPPED_COMPLETION_ROUTINE cr) {
+    if (g_detaching) return o_WSASendTo(s, b, n, sent, f, a, l, ov, cr);
     if (a && !IsLoopback(a, l)) { NetDenied("WSASendTo", AddrStr(a)); WSASetLastError(WSAENETUNREACH); return SOCKET_ERROR; }
     return o_WSASendTo(s, b, n, sent, f, a, l, ov, cr);
 }
 bool LocalName(const std::string& n) { return n == "localhost" || n == "127.0.0.1" || n == "::1"; }
 INT WSAAPI Hk_getaddrinfo(PCSTR node, PCSTR svc, const ADDRINFOA* h, PADDRINFOA* r) {
+    if (g_detaching) return o_getaddrinfo(node, svc, h, r);
     if (node && !LocalName(node)) { NetDenied("getaddrinfo", node); return WSAHOST_NOT_FOUND; }
     return o_getaddrinfo(node, svc, h, r);
 }
 INT WSAAPI Hk_GetAddrInfoW(PCWSTR node, PCWSTR svc, const ADDRINFOW* h, PADDRINFOW* r) {
+    if (g_detaching) return o_GetAddrInfoW(node, svc, h, r);
     if (node && !LocalName(ToUtf8(node))) { NetDenied("GetAddrInfoW", ToUtf8(node)); return WSAHOST_NOT_FOUND; }
     return o_GetAddrInfoW(node, svc, h, r);
 }
 INT WSAAPI Hk_GetAddrInfoExW(PCWSTR node, PCWSTR svc, DWORD ns, LPGUID id, const ADDRINFOEXW* h, PADDRINFOEXW* r,
                              timeval* t, LPOVERLAPPED ov, LPLOOKUPSERVICE_COMPLETION_ROUTINE cr, LPHANDLE ch) {
+    if (g_detaching) return o_GetAddrInfoExW(node, svc, ns, id, h, r, t, ov, cr, ch);
     if (node && !LocalName(ToUtf8(node))) { NetDenied("GetAddrInfoExW", ToUtf8(node)); return WSAHOST_NOT_FOUND; }
     return o_GetAddrInfoExW(node, svc, ns, id, h, r, t, ov, cr, ch);
 }
 hostent* WSAAPI Hk_gethostbyname(const char* n) {
+    if (g_detaching) return o_gethostbyname(n);
     if (n && !LocalName(n)) { NetDenied("gethostbyname", n); WSASetLastError(WSAHOST_NOT_FOUND); return nullptr; }
     return o_gethostbyname(n);
 }
 int WSAAPI Hk_WSAIoctl(SOCKET s, DWORD code, LPVOID in, DWORD inLen, LPVOID out, DWORD outLen, LPDWORD ret,
                        LPWSAOVERLAPPED ov, LPWSAOVERLAPPED_COMPLETION_ROUTINE cr) {
+    if (g_detaching) return o_WSAIoctl(s, code, in, inLen, out, outLen, ret, ov, cr);
     static const GUID kConnectEx = WSAID_CONNECTEX;
     if (code == SIO_GET_EXTENSION_FUNCTION_POINTER && in && inLen >= sizeof(GUID) &&
         memcmp(in, &kConnectEx, sizeof(GUID)) == 0) {
@@ -436,17 +449,20 @@ void InputDenied(const char* what) {
 }
 
 BOOL WINAPI Hk_ClipCursor(const RECT* r) {
+    if (g_detaching) return o_ClipCursor(r);
     if (r) { InputDenied("ClipCursor"); return TRUE; }
     return o_ClipCursor(nullptr);
 }
 BOOL WINAPI Hk_RegisterRawInputDevices(PCRAWINPUTDEVICE d, UINT n, UINT sz) {
+    if (g_detaching) return o_RegisterRawInputDevices(d, n, sz);
     InputDenied("RegisterRawInputDevices");
     (void)d; (void)n; (void)sz;
     return TRUE;
 }
-BOOL WINAPI Hk_SetForegroundWindow(HWND) { InputDenied("SetForegroundWindow"); return FALSE; }
-BOOL WINAPI Hk_SetCursorPos(int, int) { InputDenied("SetCursorPos"); return TRUE; }
+BOOL WINAPI Hk_SetForegroundWindow(HWND h) { if (g_detaching) return o_SetForegroundWindow(h); InputDenied("SetForegroundWindow"); return FALSE; }
+BOOL WINAPI Hk_SetCursorPos(int x, int y) { if (g_detaching) return o_SetCursorPos(x, y); InputDenied("SetCursorPos"); return TRUE; }
 BOOL WINAPI Hk_ShowWindow(HWND h, int cmd) {
+    if (g_detaching) return o_ShowWindow(h, cmd);
     switch (cmd) {
         case SW_SHOW: case SW_SHOWNORMAL: case SW_SHOWDEFAULT: case SW_RESTORE: case SW_SHOWMAXIMIZED:
             // VFS/repack (IW4x): zichtbaar onderaan zonder activeren (zoals v0.2, met screenshot);
@@ -458,6 +474,7 @@ BOOL WINAPI Hk_ShowWindow(HWND h, int cmd) {
     return o_ShowWindow(h, cmd);
 }
 BOOL WINAPI Hk_SetWindowPos(HWND h, HWND after, int x, int y, int cx, int cy, UINT f) {
+    if (g_detaching) return o_SetWindowPos(h, after, x, y, cx, cy, f);
     return o_SetWindowPos(h, after == HWND_TOPMOST ? HWND_NOTOPMOST : after, x, y, cx, cy, f | SWP_NOACTIVATE);
 }
 
@@ -639,6 +656,9 @@ std::wstring FindOwnTopWindow() {
     }, (LPARAM)&ctx);
     return ctx.found;
 }
+
+void BeginDetach() { g_detaching.store(true, std::memory_order_release); }
+bool IsDetaching() { return g_detaching.load(std::memory_order_acquire); }
 
 void Uninstall() {
 #ifdef MW2_WITH_MINHOOK

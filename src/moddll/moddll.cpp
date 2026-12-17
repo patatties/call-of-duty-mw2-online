@@ -66,6 +66,7 @@ static DWORD WINAPI WorkerThread(LPVOID) {
     // Versielabel in het IW4x-hoofdmenu (rechtsonder, waar IW4x zijn eigen "IW4x r5550" toont, na de zone-conversie).
     const std::string menuLabel = std::string("IW4x r5550 | mod v") + MW2_VERSION_FULL;
     for (;;) {
+        if (ingame::IsDetaching()) break;
         if (VfsActive()) {
             if (!vfsIwLogged && GetModuleHandleW(L"iw4x.dll")) {
                 VfsHooksInstallAll();
@@ -135,8 +136,13 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         g_status = ingame::Install();
         HANDLE h = CreateThread(nullptr, 0, WorkerThread, nullptr, 0, nullptr);
         if (h) CloseHandle(h);
-    } else if (reason == DLL_PROCESS_DETACH && reserved == nullptr) {
-        ingame::Uninstall();  // alleen bij FreeLibrary; bij procesbeeindiging niets doen
+    } else if (reason == DLL_PROCESS_DETACH) {
+        // De statische C++-state van deze DLL wordt bij procesafsluiting opgeruimd terwijl andere DLL's
+        // (iw4x, kernel32) tijdens hun eigen teardown nog onze hooks aanroepen. Laat ze direct doorvallen
+        // naar de originele functies; bij FreeLibrary daarna de hooks ook echt weghalen.
+        ingame::BeginDetach();
+        VfsShutdown();
+        if (reserved == nullptr) ingame::Uninstall();
     }
     return TRUE;
 }
