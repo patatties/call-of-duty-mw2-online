@@ -134,6 +134,23 @@ std::wstring WidenA(const char* s) {
     return w;
 }
 static long g_cfLog = 0;
+// Diagnostiek: welke bestanden onder players\ opent het spel (lezen/schrijven), bv. iw4x.stat
+// (het profiel) en iw4x_config.cfg. Eenmalig per pad+modus, zodat het log klein blijft.
+std::mutex g_stateLogMx;
+std::set<std::wstring> g_stateLog;
+void LogStateOpen(const wchar_t* n, DWORD access, DWORD disp) {
+    if (!n) return;
+    std::wstring w(n), low = w;
+    for (auto& c : low) c = towlower(c);
+    size_t p = low.find(L"players\\");
+    if (p == std::wstring::npos) return;
+    std::wstring key = low.substr(p) + L"|" + std::to_wstring(access) + L"|" + std::to_wstring(disp);
+    {
+        std::lock_guard<std::mutex> lk(g_stateLogMx);
+        if (g_stateLog.size() >= 60 || !g_stateLog.insert(key).second) return;
+    }
+    hooks::Log("state: open " + ToUtf8(w.substr(p)) + " access=" + std::to_string(access) + " disp=" + std::to_string(disp));
+}
 static void LogPath(const char* what, const wchar_t* p) {
     if (!p) return;
     return;  // debug
@@ -145,6 +162,7 @@ static void LogPath(const char* what, const wchar_t* p) {
 }
 HANDLE WINAPI hCFW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD flags, HANDLE tmpl) {
     if (VfsActive()) {
+        LogStateOpen(name, access, disp);
         if (IsWrite(access, disp)) { VfsPrepareWrite(name); return oCFW(name, access, share, sa, disp, flags, tmpl); }
         LogPath("CFW", name);
         HANDLE vh = nullptr;
@@ -156,6 +174,7 @@ HANDLE WINAPI hCFA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES
     { std::wstring w = WidenA(name); LogPath("CFA", w.c_str()); }
     if (VfsActive() && name) {
         std::wstring w = WidenA(name);
+        LogStateOpen(w.c_str(), access, disp);
         if (IsWrite(access, disp)) { VfsPrepareWrite(w.c_str()); return oCFA(name, access, share, sa, disp, flags, tmpl); }
         HANDLE vh = nullptr;
         if (VfsTryOpen(w.c_str(), access, disp, flags, &vh)) return vh;
@@ -180,6 +199,9 @@ BOOL WINAPI hGAXW(LPCWSTR name, GET_FILEEX_INFO_LEVELS lvl, LPVOID info) {
         auto* d = static_cast<WIN32_FILE_ATTRIBUTE_DATA*>(info);
         memset(d, 0, sizeof *d); d->dwFileAttributes = a;
         d->nFileSizeHigh = (DWORD)(sz >> 32); d->nFileSizeLow = (DWORD)sz;
+        uint64_t ft = VfsFileTime();
+        d->ftCreationTime.dwHighDateTime = d->ftLastAccessTime.dwHighDateTime = d->ftLastWriteTime.dwHighDateTime = (DWORD)(ft >> 32);
+        d->ftCreationTime.dwLowDateTime = d->ftLastAccessTime.dwLowDateTime = d->ftLastWriteTime.dwLowDateTime = (DWORD)(ft & 0xFFFFFFFFu);
         return TRUE;
     }
     return oGAXW(name, lvl, info);
@@ -192,6 +214,9 @@ BOOL WINAPI hGAXA(LPCSTR name, GET_FILEEX_INFO_LEVELS lvl, LPVOID info) {
             auto* d = static_cast<WIN32_FILE_ATTRIBUTE_DATA*>(info);
             memset(d, 0, sizeof *d); d->dwFileAttributes = a;
             d->nFileSizeHigh = (DWORD)(sz >> 32); d->nFileSizeLow = (DWORD)sz;
+            uint64_t ft = VfsFileTime();
+            d->ftCreationTime.dwHighDateTime = d->ftLastAccessTime.dwHighDateTime = d->ftLastWriteTime.dwHighDateTime = (DWORD)(ft >> 32);
+            d->ftCreationTime.dwLowDateTime = d->ftLastAccessTime.dwLowDateTime = d->ftLastWriteTime.dwLowDateTime = (DWORD)(ft & 0xFFFFFFFFu);
             return TRUE;
         }
     }

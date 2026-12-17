@@ -1,7 +1,7 @@
 # Call of Duty: Modern Warfare 2 (2009) – mod, alleen multiplayer
 
 Moderniseringslaag voor de Steam-versie van MW2 multiplayer (AppID 10190, `iw4mp.exe`), gekoppeld aan de launcher TwoFly.
-Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.3.3** (VFS-laag in `mw2mod.dll`, repack zonder uitpakken, updater; IW4x-route heeft geen Steam-client of login nodig; mod-versie rechtsonder in het IW4x-hoofdmenu; schone afsluiting: bij `DLL_PROCESS_DETACH` stoppen de VFS- en testhooks met bedienen zodat het spel met exitcode 0 afsluit).
+Dit is de **mod-laag**: de originele game blijft onaangeraakt (vanilla). Status: **v0.3.4** (VFS-laag in `mw2mod.dll`, repack zonder uitpakken, updater; IW4x-route heeft geen Steam-client of login nodig; vooraf geconverteerde IW4x-fastfiles in de `.iw4x.bin` zodat de zone-conversie bij de start vervalt; spelersprofiel/`iw4x.stat` en `players\` blijven bewaard in `Documenten\My Games\...\saves\iw4x\players`; mod-versie rechtsonder in het IW4x-hoofdmenu; schone afsluiting: bij `DLL_PROCESS_DETACH` stoppen de VFS- en testhooks met bedienen zodat het spel met exitcode 0 afsluit).
 
 **Er staan geen gamebestanden in deze repo** (geen `.iwd`, `.ff`, exe's of DLL's van de game). De game moet je zelf bezitten.
 
@@ -41,7 +41,11 @@ Voor geautomatiseerde tests overschrijft `MW2_MYGAMES_DIR` de My Games-map, zoda
 
 ## Repack v0.3.1 (VFS, geen uitpakken, geen Steam nodig)
 
-De repack-stub pakt alleen nog de loader-subset uit (`iw4mp.exe`, statische DLL's, IW4x-rootbestanden + `zone\` + `miles\`, mod-deel: ± 117 MB) naar `%TEMP%\MW2Online`, start `iw4x.exe` suspended, injecteert `mw2mod.dll` (early-bird APC) en geeft `MW2MOD_VFS_EXE`/`MW2MOD_VFS_DLL` mee. De rest (6,5 GB vanilla + 915 MB IW4x-rawfiles) wordt via de VFS uit de `.bins` gelezen. Na afsluiten (ook na een crash bij de volgende start) wordt de temp-map verwijderd. Zie `work\notes\repack-v0.3.md` in de werkmap voor tests en details.
+De repack-stub pakt alleen nog de loader-subset uit (`iw4mp.exe`, statische DLL's, IW4x-rootbestanden + `miles\`, mod-deel: 24 bestanden, ± 26 MB) naar `%TEMP%\MW2Online`, start `iw4x.exe` suspended, injecteert `mw2mod.dll` (early-bird APC) en geeft `MW2MOD_VFS_EXE`/`MW2MOD_VFS_DLL` mee. De rest (6,5 GB vanilla, de IW4x-rawfiles en de vooraf geconverteerde `zone\iw4x\stage\*.ff`) wordt via de VFS uit de `.bins` gelezen. Na afsluiten (ook na een crash bij de volgende start) wordt de temp-map verwijderd. Zie `work\notes\repack-v0.3.3.md` en `repack-v0.3.4.md` in de werkmap voor tests en details.
+
+**Geen zone-conversie meer bij de start (v0.3.4):** `repack\build.ps1` converteert de IW4x-fastfiles (x86, `zone\<groep>\*.ff`) eenmalig met Unlinker naar `zone\iw4x\stage\` en pakt ze in de `.iw4x.bin`. De VFS wijst `main\iw4x\stage\*` virtueel naar de IW4x-bestanden (`iw4x\*`) en meldt voor alle bestanden uit de packs dezelfde vaste tijd als voor de uitgepakte loader-subset, zodat IW4x' zone-conversie de bestanden als actueel ziet: geen Unlinker-kindprocessen, geen `IW4x - Converting fastfiles`-venster en geen honderden MB's in `%TEMP%`. De officiële IW4x-pin blijft ongewijzigd; de afgeleide `zone\iw4x\stage\`-bestanden tellen niet mee in het inhouds-id.
+
+**Profiel/playerconfig blijft bewaard (v0.3.4):** IW4x schrijft zijn statistieken/profiel (`players\iw4x.stat`), spelerscache en `iw4x_config.cfg` onder `fs_basepath` = de IW4x-map (bij de repack de tijdelijke loader-map). De stub maakt daarom een junction `iw4x\players` (en `game\players`) naar `Documenten\My Games\Call of Duty Modern Warfare 2\saves\iw4x\players` (in testmodus `cache\iw4x-testhome\players`). Een bestaand profiel wordt bij de volgende start gelezen en een nieuw profiel gaat bij afsluiten niet verloren; `mw2mod.log` logt welke `players\`-bestanden het spel opent (`state: open ...`).
 
 **Schone afsluiting (v0.3.3):** bij `DLL_PROCESS_DETACH` zet `mw2mod.dll` alle hooks uit (`VfsShutdown` + `BeginDetach`), zodat andere DLL's tijdens het afsluiten van het proces naar de originele functies doorvallen. Voorheen eindigde het spel bij het sluiten van het venster (WM_CLOSE) met een access violation (`0xC0000005`); nu exitcode 0.
 

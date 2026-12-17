@@ -20,6 +20,10 @@ bool VfsPrepareWrite(const wchar_t* path);
 bool VfsEnsureParents(const wchar_t* path);
 bool VfsCopyFile(const wchar_t* src, const wchar_t* dst, BOOL failIfExists);
 bool VfsGetAttributes(const wchar_t* path, DWORD* attrs, uint64_t* size);
+// Vaste tijd (FILETIME, 2022-01-01 UTC) voor alle bestanden uit de packs. De stub zet uitgepakte
+// loader-bestanden op dezelfde tijd, zodat IW4x' zone-conversie (mtime-vergelijking bron/doel)
+// ziet dat de vooraf geconverteerde fastfiles al actueel zijn.
+uint64_t VfsFileTime();
 bool VfsIsHandle(HANDLE h);
 bool VfsRead(HANDLE h, void* buf, DWORD n, DWORD* got);
 bool VfsSeek(HANDLE h, int64_t dist, DWORD method, int64_t* newPos);

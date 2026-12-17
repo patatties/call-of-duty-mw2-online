@@ -31,6 +31,7 @@ struct Seg {
 struct Pack {
     std::vector<Entry> entries;
     std::unordered_map<std::wstring, size_t> fileMap;
+    std::unordered_map<std::wstring, size_t> aliasMap;  // virtuele paden -> index in entries (zie BuildAliases)
     std::unordered_set<std::wstring> dirs;
     std::vector<Seg> segs;
 };
@@ -290,9 +291,15 @@ bool ReadEntryAt(const Entry* e, uint64_t off, void* buf, size_t n) {
     return RealReadAt(s.h, s.fileBase + (abs - s.start), buf, n);
 }
 bool FindEntryIn(int pi, const std::wstring& relLower, const Entry** out) {
-    auto it = g_packs[pi].fileMap.find(relLower);
-    if (it == g_packs[pi].fileMap.end()) return false;
-    *out = &g_packs[pi].entries[it->second];
+    Pack& pk = g_packs[pi];
+    auto it = pk.fileMap.find(relLower);
+    if (it == pk.fileMap.end()) {
+        auto at = pk.aliasMap.find(relLower);
+        if (at == pk.aliasMap.end()) return false;
+        *out = &pk.entries[at->second];
+        return true;
+    }
+    *out = &pk.entries[it->second];
     return true;
 }
 bool UnderRoot(const wchar_t* path, int* pack, std::wstring& relLower, bool* isDir, bool* isFile) {
@@ -383,6 +390,37 @@ void FindRootForDir(const std::wstring& full, int* pack, std::wstring& rel) {
     UnderRoot(full.c_str(), pack, rel, &d, &f);
 }
 
+// Vaste bestandstijd voor alles uit de packs (2022-01-01 00:00:00 UTC, FILETIME).
+constexpr uint64_t kFileTime = 132854688000000000ull;
+
+void AddDirsFor(Pack& pk, const std::wstring& pathLower) {
+    std::wstring d; size_t p = 0;
+    while (true) {
+        size_t bs = pathLower.find(L'\\', p);
+        if (bs == std::wstring::npos) break;
+        d += (d.empty() ? L"" : L"\\") + pathLower.substr(p, bs - p);
+        pk.dirs.insert(Lower(d));
+        p = bs + 1;
+    }
+}
+
+// IW4x verwacht de losse IW4x-bestanden onder BASEGAME = main\iw4x\stage (zone-conversie kopieert
+// iw4x\* daarheen). De VFS laat dat virtueel naar de echte iw4x\-bestanden in de .iw4x.bin wijzen,
+// zodat er bij de start niets gekopieerd wordt.
+void BuildAliases(Pack& pk) {
+    const std::wstring src = L"iw4x\\", dst = L"main\\iw4x\\stage\\";
+    for (size_t i = 0; i < pk.entries.size(); ++i) {
+        const std::wstring& lo = pk.entries[i].lower;
+        if (lo.rfind(src, 0) != 0) continue;
+        std::wstring a = dst + lo.substr(src.size());
+        pk.aliasMap[a] = i;
+        AddDirsFor(pk, a);
+    }
+    pk.dirs.insert(L"main");
+    pk.dirs.insert(L"main\\iw4x");
+    pk.dirs.insert(L"main\\iw4x\\stage");
+}
+
 }  // namespace
 
 bool VfsActive() { return g_active.load(std::memory_order_acquire); }
@@ -448,6 +486,8 @@ bool VfsInit(const std::wstring& vfsExe, const std::wstring& vanillaRoot, const 
             !ReadPackToc(g_packs[1], err, 1)) {
             hooks::Log("vfs: iw4x-deel ongeldig (" + ToUtf8(err) + ")");
             haveIw = false;
+        } else {
+            BuildAliases(g_packs[1]);
         }
     }
     g_roots.clear();
@@ -582,6 +622,7 @@ bool VfsGetAttributes(const wchar_t* path, DWORD* attrs, uint64_t* size) {
     }
     return false;
 }
+uint64_t VfsFileTime() { return kFileTime; }
 
 bool VfsIsHandle(HANDLE h) {
     if (!g_active.load(std::memory_order_acquire)) return false;
@@ -632,6 +673,8 @@ bool VfsInfo(HANDLE h, BY_HANDLE_FILE_INFORMATION* info) {
     info->dwFileAttributes = FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_ARCHIVE;
     info->nFileSizeHigh = (DWORD)(it->second.e->size >> 32);
     info->nFileSizeLow = (DWORD)it->second.e->size;
+    info->ftCreationTime.dwHighDateTime = info->ftLastAccessTime.dwHighDateTime = info->ftLastWriteTime.dwHighDateTime = (DWORD)(kFileTime >> 32);
+    info->ftCreationTime.dwLowDateTime = info->ftLastAccessTime.dwLowDateTime = info->ftLastWriteTime.dwLowDateTime = (DWORD)(kFileTime & 0xFFFFFFFFu);
     info->nNumberOfLinks = 1;
     info->nFileIndexHigh = 0x4D57;
     info->nFileIndexLow = (DWORD)(uintptr_t)it->second.e;
@@ -707,6 +750,8 @@ bool VfsFindFirst(const wchar_t* pattern, WIN32_FIND_DATAW* out, HANDLE* outHand
         fd.dwFileAttributes = isDir ? FILE_ATTRIBUTE_DIRECTORY : (FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_ARCHIVE);
         fd.nFileSizeHigh = (DWORD)(size >> 32);
         fd.nFileSizeLow = (DWORD)size;
+        fd.ftCreationTime.dwHighDateTime = fd.ftLastAccessTime.dwHighDateTime = fd.ftLastWriteTime.dwHighDateTime = (DWORD)(kFileTime >> 32);
+        fd.ftCreationTime.dwLowDateTime = fd.ftLastAccessTime.dwLowDateTime = fd.ftLastWriteTime.dwLowDateTime = (DWORD)(kFileTime & 0xFFFFFFFFu);
         wcsncpy_s(fd.cFileName, name.c_str(), _TRUNCATE);
         items.push_back(fd);
     };
@@ -728,6 +773,15 @@ bool VfsFindFirst(const wchar_t* pattern, WIN32_FIND_DATAW* out, HANDLE* outHand
         WildMatch(pat.c_str(), restLow.c_str(), &m);
         if (m) add(e.path.substr(e.path.find_last_of(L'\\') == std::wstring::npos ? 0 : e.path.find_last_of(L'\\') + 1),
                    false, e.size);
+    }
+    // virtuele aliassen (main\iw4x\stage\* -> iw4x\*)
+    for (const auto& kv : pk.aliasMap) {
+        if (kv.first.size() <= prefix.size() || !StartsWithI(kv.first, prefix)) continue;
+        std::wstring restLow = kv.first.substr(prefix.size());
+        if (restLow.find(L'\\') != std::wstring::npos) continue;
+        bool m = false;
+        WildMatch(pat.c_str(), restLow.c_str(), &m);
+        if (m) add(restLow, false, pk.entries[kv.second].size);
     }
     // fysieke inhoud van dezelfde map erbij (loader-subset, eerder weggeschreven bestanden)
     if (physDir) {
