@@ -2,11 +2,13 @@
 .SYNOPSIS  Bouwt de mod (launcher + mw2mod.dll) met Ninja en zet het resultaat in dist\.
 .PARAMETER Release       Releasebuild (versie zonder -dev+hash).
 .PARAMETER WithMinHook   Gebruik third_party\minhook\ (moet aanwezig zijn).
+.PARAMETER SignTool      Ondertekent launcher en DLL bij -Release, voor er iets wordt ingepakt; zonder geldige handtekening stopt de build.
 .PARAMETER Config        Release (standaard) of Debug.
 #>
 param(
     [switch]$Release,
     [switch]$WithMinHook,
+    [string]$SignTool = 'C:\DEV\GamesDev\twofly\tools\sign.ps1',
     [ValidateSet('Release', 'Debug')][string]$Config = 'Release'
 )
 $ErrorActionPreference = 'Stop'
@@ -28,6 +30,12 @@ New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item (Join-Path $BuildDir 'src\launcher\mw2-launcher.exe') $out -Force
 Copy-Item (Join-Path $BuildDir 'src\moddll\mw2mod.dll') $out -Force
 Copy-Item (Join-Path $Root 'iw4x-pin.txt') $Dist -Force   # de launcher leest de pin uit de map boven launcher\
+if ($Release) {
+    $own = @((Join-Path $out 'mw2-launcher.exe'), (Join-Path $out 'mw2mod.dll'))
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SignTool @own
+    if ($LASTEXITCODE) { throw "Ondertekenen mislukt (exit $LASTEXITCODE)" }
+    foreach ($f in $own) { if ((Get-AuthenticodeSignature -LiteralPath $f).Status -ne 'Valid') { throw "$f heeft geen geldige handtekening: geen release" } }
+}
 Write-Host "Klaar: $out"
 
 # twofly.json: "version" volgt het projectversienummer uit CMakeLists.txt (semver zonder -dev+hash).
